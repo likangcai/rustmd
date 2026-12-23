@@ -33,6 +33,10 @@ pub fn run() {
             if let Some(path) = io::path::extract_target_path(&args) {
                 *state.initial_path.lock().unwrap() = Some(path);
             }
+            // Windows 11 下启用 DWM 圆角窗口（Win10 无此 API，忽略失败）
+            if let Some(win) = app.get_webview_window("main") {
+                platform::window::apply_rounded_corners(&win);
+            }
             app.manage(state);
             Ok(())
         })

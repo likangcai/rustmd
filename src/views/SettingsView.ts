@@ -20,6 +20,13 @@ export class SettingsView {
     this.nav = h('nav', { class: 'settings-nav' });
     this.content = h('div', { class: 'settings-content' });
     this.element = h('div', { class: 'settings-shell' }, this.nav, this.content);
+    // 配置热更新时同步刷新当前页的开关/选项状态
+    window.addEventListener('rustmd:config-changed', () => {
+      if (this.section === 'general' && this.general) {
+        this.general.render();
+      }
+      if (this.section === 'plugins') this.pluginManager?.refresh();
+    });
     this.render();
   }
 

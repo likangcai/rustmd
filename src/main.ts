@@ -176,6 +176,8 @@ class App implements AppHost {
     try {
       this.config = await api.updateConfig(patch);
       this.applyConfig();
+      // IPC 确认后再同步一次，保证设置页/编辑器状态与持久化值一致
+      window.dispatchEvent(new CustomEvent('rustmd:config-changed'));
     } catch (e) {
       toast(`保存设置失败：${String(e)}`, 'error');
     }

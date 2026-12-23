@@ -230,7 +230,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .tree-item .tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-item .tree-icon { width: 16px; text-align: center; flex: none; opacity: .75; }
 
-.editor-main { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.editor-main { flex: 1; display: flex; min-width: 0; min-height: 0; overflow: hidden; }
 .editor-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface); }
 .editor-pane.hidden { display: none; }
 .preview-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border); }
@@ -238,17 +238,17 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .editor-host { flex: 1; min-height: 0; overflow: hidden; }
 .editor-host .cm-editor { height: 100%; font-size: calc(var(--editor-font-size, 14px) * 1px); }
 .editor-host .cm-editor.cm-focused { outline: none; }
-.editor-host .cm-scroller { font-family: var(--font-mono); line-height: 1.65; }
+.editor-host .cm-scroller { font-family: var(--font-mono); line-height: 1.65; overscroll-behavior: contain; }
 .editor-host .cm-gutters { border-right: 1px solid var(--border); background: var(--surface); color: var(--text-faint); }
 .editor-host .cm-activeLine { background: var(--surface-2); }
 .editor-host .cm-activeLineGutter { background: var(--surface-2); color: var(--text); }
 .editor-host .cm-selectionBackground { background: var(--accent-soft) !important; }
 .editor-host .cm-content { caret-color: var(--accent); }
 
-.preview-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 6px; }
+.preview-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 6px; overscroll-behavior: contain; }
 .preview-doc {
-  max-width: var(--preview-max-width, 920px); margin: 0 auto; padding: 24px 32px 120px;
-  font-size: calc(16px * var(--preview-zoom, 1)); line-height: 1.75; color: var(--text);
+  width: 100%; max-width: var(--preview-max-width, 920px); margin: 0 auto; padding: 24px 32px 120px;
+  zoom: var(--preview-zoom, 1); line-height: 1.75; color: var(--text);
 }
 .preview-doc .md-block { position: relative; }
 .preview-doc .md-block:hover { background: color-mix(in srgb, var(--accent) 3%, transparent); }
@@ -269,6 +269,13 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .md-preview img { max-width: 100%; border-radius: 4px; }
 .md-preview hr { border: 0; border-top: 1px solid var(--border); margin: 24px 0; }
 .md-preview input[type="checkbox"] { accent-color: var(--accent); }
+/* 防止长 URL / 代码串 / 图表把预览区撑宽出现横向扩展 */
+.md-preview { overflow-wrap: anywhere; }
+.md-preview pre, .md-preview table { max-width: 100%; }
+.mermaid-rendered { max-width: 100%; overflow-x: auto; }
+.mermaid-rendered svg { max-width: 100%; height: auto; }
+.math-rendered { overflow-x: auto; max-width: 100%; }
+.tree-up { color: var(--accent); font-weight: 600; margin-bottom: 4px; }
 .md-preview .md-gutter-line {
   display: inline-block; min-width: 3em; margin-right: 8px; text-align: right;
   color: var(--text-faint); font-family: var(--font-mono); font-size: .75em;
@@ -389,6 +396,6 @@ kbd { font-family: var(--font-mono); font-size: .82em; padding: 2px 7px; border:
   .topbar, .editor-tabs, .toolbar, .sidebar-panel, .statusbar, .toast-host, .pdf-bar, .md-gutter-line { display: none !important; }
   .editor-shell, .editor-body, .editor-main, .preview-pane, .preview-scroll { display: block !important; height: auto !important; overflow: visible !important; border: none !important; }
   .editor-pane { display: none !important; }
-  .preview-doc { max-width: none !important; padding: 0 !important; font-size: 11pt !important; }
+  .preview-doc { max-width: none !important; padding: 0 !important; font-size: 11pt !important; zoom: 1 !important; }
   @page { size: A4; margin: 18mm 16mm; }
 }

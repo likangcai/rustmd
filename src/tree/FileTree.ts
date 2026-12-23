@@ -9,20 +9,65 @@ export class FileTree {
   readonly element: HTMLElement;
   private expanded = new Set<string>();
   private rootPath = '';
+  private parentPath: string | null = null;
 
-  constructor(private onOpenFile: (path: string) => void) {
+  constructor(
+    private onOpenFile: (path: string) => void,
+    private onNavigate?: (dir: string) => void,
+  ) {
     this.element = h('div', { class: 'sidebar-content' });
   }
 
   async load(rootPath: string) {
     this.rootPath = rootPath;
     this.expanded.clear();
+    await this.resolveParent();
     await this.render();
+  }
+
+  /** 返回上一级目录；已在根盘符时无操作。 */
+  async goUp() {
+    if (!this.parentPath) return;
+    const parent = this.parentPath;
+    await this.load(parent);
+    this.onNavigate?.(parent);
+  }
+
+  hasParent(): boolean {
+    return this.parentPath !== null;
+  }
+
+  private async resolveParent() {
+    this.parentPath = null;
+    if (!this.rootPath) return;
+    try {
+      const info = await api.pathInfo(this.rootPath);
+      if (!info.exists) return;
+      const sep = Math.max(this.rootPath.lastIndexOf('/'), this.rootPath.lastIndexOf('\\'));
+      // 盘符根（如 C:\）没有上一级
+      if (sep > 0 && sep < this.rootPath.length - 1) {
+        this.parentPath = this.rootPath.slice(0, sep);
+      }
+    } catch {
+      this.parentPath = null;
+    }
   }
 
   private async render() {
     this.element.replaceChildren();
     if (!this.rootPath) return;
+    if (this.hasParent()) {
+      const upBtn = h('button', {
+        class: 'tree-item tree-up',
+        title: '返回上一级',
+        onclick: () => void this.goUp(),
+      });
+      upBtn.append(
+        h('span', { class: 'tree-icon', text: '↩' }),
+        h('span', { class: 'tree-name muted', text: '返回上一级' }),
+      );
+      this.element.append(upBtn);
+    }
     await this.renderLevel(this.rootPath, 0);
   }
 
