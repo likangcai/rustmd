@@ -12,16 +12,13 @@ pub struct UpdateInfo {
 
 pub fn check_update() -> UpdateInfo {
     let current = env!("CARGO_PKG_VERSION").to_string();
+    // 默认更新源：GitHub Releases（可用 RUSTMD_UPDATE_URL 覆盖）
     let url = std::env::var("RUSTMD_UPDATE_URL").unwrap_or_default();
-    if url.is_empty() {
-        return UpdateInfo {
-            current_version: current.clone(),
-            latest_version: current,
-            available: false,
-            download_url: None,
-            message: "已是最新版本（未配置更新源）".into(),
-        };
-    }
+    let url = if url.is_empty() {
+        "https://api.github.com/repos/likangcai/rustmd/releases/latest".to_string()
+    } else {
+        url
+    };
     match ureq::get(&url)
         .config()
         .timeout_global(Some(std::time::Duration::from_secs(4)))
@@ -31,16 +28,21 @@ pub fn check_update() -> UpdateInfo {
         Ok(mut resp) => match resp.body_mut().read_to_string() {
             Ok(body) => match serde_json::from_str::<serde_json::Value>(&body) {
                 Ok(json) => {
+                    // 兼容 GitHub Releases（tag_name）与自定义清单（version）
                     let latest = json
-                        .get("version")
+                        .get("tag_name")
                         .and_then(|v| v.as_str())
-                        .unwrap_or(&current)
-                        .to_string();
+                        .map(|s| s.trim_start_matches('v').to_string())
+                        .or_else(|| {
+                            json.get("version").and_then(|v| v.as_str()).map(|s| s.to_string())
+                        })
+                        .unwrap_or_else(|| current.clone());
                     let available = compare_semver(&latest, &current);
                     let download_url = json
                         .get("download_url")
                         .and_then(|v| v.as_str())
-                        .map(|s| s.to_string());
+                        .map(|s| s.to_string())
+                        .or_else(|| json.get("html_url").and_then(|v| v.as_str()).map(|s| s.to_string()));
                     UpdateInfo {
                         message: if available {
                             format!("发现新版本 {latest}")

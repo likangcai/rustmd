@@ -23,6 +23,8 @@ const BASE: AppConfig = {
   pluginUpdateChannel: 'stable',
   pluginMirror: null,
   autoCheckPluginUpdates: true,
+  assocSelected: [],
+  assocCustom: [],
 };
 
 function makeHost(config: AppConfig): AppHost {

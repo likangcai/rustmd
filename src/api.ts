@@ -28,6 +28,9 @@ export const api = {
   getConfig: () => invoke<AppConfig>('get_config'),
   updateConfig: (patch: Partial<AppConfig>) => invoke<AppConfig>('update_config', { patch }),
   registerFileAssoc: () => invoke<string>('register_file_assoc'),
+  queryFileAssoc: () => invoke<import('./types').AssocState>('query_file_assoc'),
+  applyFileAssoc: (selected: string[], custom: string[]) =>
+    invoke<string>('apply_file_assoc', { selected, custom }),
   exportHtml: (
     title: string,
     html: string,

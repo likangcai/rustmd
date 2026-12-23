@@ -30,7 +30,20 @@ const DEFAULT_CONFIG: AppConfig = {
   pluginUpdateChannel: 'stable',
   pluginMirror: null,
   autoCheckPluginUpdates: true,
+  assocSelected: [],
+  assocCustom: [],
 };
+
+/** Markdown 类扩展名（按 Markdown 渲染） */
+const MARKDOWN_EXTS = new Set(['md', 'markdown', 'mdown', 'mkd']);
+
+/** 已知文本/代码扩展名（源码模式打开，按扩展名高亮） */
+export const TEXT_EXTS = new Set([
+  'txt', 'log', 'csv', 'tsv',
+  'json', 'jsonc', 'yaml', 'yml', 'toml', 'xml', 'ini', 'conf', 'config', 'cfg', 'env', 'properties',
+  'html', 'htm', 'css', 'scss', 'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'vue', 'svelte',
+  'py', 'pyi', 'rs', 'go', 'c', 'h', 'cpp', 'hpp', 'java', 'sql', 'sh', 'ps1', 'bat',
+]);
 
 class App implements AppHost {
   config: AppConfig = { ...DEFAULT_CONFIG };
@@ -268,10 +281,15 @@ class App implements AppHost {
       }
       const lower = name.toLowerCase();
       const isPdf = lower.endsWith('.pdf');
-      const isTxt = lower.endsWith('.txt');
+      const ext = lower.includes('.') ? (lower.split('.').pop() ?? '') : '';
+      // Markdown 类按 Markdown 渲染；其余（文本/代码/未知文本格式）以源码模式打开并按扩展名高亮
       const fileType: DocumentTab['fileType'] = info.isDir
         ? 'folder'
-        : isPdf ? 'pdf' : isTxt ? 'text' : 'markdown';
+        : isPdf
+          ? 'pdf'
+          : MARKDOWN_EXTS.has(ext)
+            ? 'markdown'
+            : 'text';
       let content = '';
       let encoding = 'UTF-8';
       let eol = 'LF';

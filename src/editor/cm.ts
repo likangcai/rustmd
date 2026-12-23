@@ -12,7 +12,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { HighlightStyle, bracketMatching, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
-import { commonLanguages } from './languages';
+import { commonLanguages, languageForExt } from './languages';
 import { rustmdHighlight } from './highlight';
 
 const highlightStyle = HighlightStyle.define([
@@ -44,6 +44,9 @@ export class CodeEditor {
   private readOnlyComp = new Compartment();
   private themeComp = new Compartment();
   private suppressChange = false;
+  /** 文档语法模式：markdown 渲染栈 / 按扩展名的代码语言 / 纯文本 */
+  private syntaxMode: { kind: 'markdown' } | { kind: 'code'; ext: string | null } = { kind: 'markdown' };
+  private syntaxOn = true;
 
   constructor(
     host: HTMLElement,
@@ -111,12 +114,49 @@ export class CodeEditor {
     return this.view.state.doc.toString();
   }
 
+  /**
+   * 一次性设置语法状态（开关 + 模式），避免多次 reconfigure 竞态。
+   * mode: 'markdown' = Markdown 渲染栈；{ kind:'code', ext } = 按扩展名的代码语言（null = 纯文本）。
+   */
+  async setSyntaxState(on: boolean, mode: { kind: 'markdown' } | { kind: 'code'; ext: string | null }) {
+    this.syntaxOn = on;
+    this.syntaxMode = mode;
+    await this.applySyntaxMode();
+  }
+
   setSyntaxHighlight(enabled: boolean) {
-    this.view.dispatch({
-      effects: this.syntaxComp.reconfigure(
-        enabled ? [markdown({ base: markdownLanguage, codeLanguages: commonLanguages }), rustmdHighlight] : [],
-      ),
-    });
+    this.syntaxOn = enabled;
+    void this.applySyntaxMode();
+  }
+
+  private async applySyntaxMode() {
+    if (!this.syntaxOn) {
+      this.view.dispatch({ effects: this.syntaxComp.reconfigure([]) });
+      return;
+    }
+    if (this.syntaxMode.kind === 'markdown') {
+      this.view.dispatch({
+        effects: this.syntaxComp.reconfigure([
+          markdown({ base: markdownLanguage, codeLanguages: commonLanguages }),
+          rustmdHighlight,
+        ]),
+      });
+      return;
+    }
+    const ext = this.syntaxMode.ext;
+    if (ext) {
+      const desc = languageForExt(ext);
+      if (desc) {
+        // 先切到纯文本，再异步加载语言包，避免阻塞切换
+        this.view.dispatch({ effects: this.syntaxComp.reconfigure([]) });
+        const support = await desc.load().catch(() => null);
+        if (support) {
+          this.view.dispatch({ effects: this.syntaxComp.reconfigure([syntaxHighlighting(highlightStyle), support]) });
+        }
+        return;
+      }
+    }
+    this.view.dispatch({ effects: this.syntaxComp.reconfigure([]) });
   }
 
   setFontSize(size: number) {

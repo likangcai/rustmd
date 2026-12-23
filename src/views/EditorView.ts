@@ -234,7 +234,11 @@ export class EditorView {
     } else {
       this.editor.setContent(tab.content);
     }
-    this.editor.setSyntaxHighlight(tab.fileType === 'markdown' && this.host.config.editorSyntaxHighlight);
+    const tabExt = tab.path?.slice(tab.path.lastIndexOf('.') + 1).toLowerCase() ?? null;
+    void this.editor.setSyntaxState(
+      this.host.config.editorSyntaxHighlight,
+      tab.fileType === 'markdown' ? { kind: 'markdown' } : { kind: 'code', ext: tabExt },
+    );
     this.editor.setFontSize(this.host.config.editorFontSize);
     this.editor.setReadOnly(tab.readOnly);
     this.switching = false;
