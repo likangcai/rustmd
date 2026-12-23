@@ -30,6 +30,10 @@ export class EditorView {
   private statusRight: HTMLElement;
   private zoomSlider: HTMLInputElement;
   private sliderDragging = false;
+  private tabsWrap: HTMLElement;
+  private tabScrollLeft: HTMLButtonElement;
+  private tabScrollRight: HTMLButtonElement;
+  private tabResizeObserver: ResizeObserver | null = null;
 
   private editor: CodeEditor | null = null;
   private preview: PreviewRenderer;
@@ -47,6 +51,20 @@ export class EditorView {
 
   constructor(private host: AppHost) {
     this.tabsBar = h('div', { class: 'editor-tabs' });
+    this.tabScrollLeft = h('button', {
+      class: 'tabs-scroll-btn left',
+      text: '‹',
+      title: '向左滚动标签',
+      onclick: () => this.scrollTabsBy(-280),
+    });
+    this.tabScrollRight = h('button', {
+      class: 'tabs-scroll-btn right',
+      text: '›',
+      title: '向右滚动标签',
+      onclick: () => this.scrollTabsBy(280),
+    });
+    this.tabsWrap = h('div', { class: 'tabs-wrap' }, this.tabScrollLeft, this.tabsBar, this.tabScrollRight);
+    this.installTabScrollInteraction();
     this.toolbar = h('div', { class: 'toolbar' });
     this.editorHost = h('div', { class: 'editor-host' });
     this.editorPane = h('div', { class: 'editor-pane' }, this.editorHost);
@@ -94,7 +112,7 @@ export class EditorView {
       this.statusRight,
     );
     const body = h('div', { class: 'editor-body' }, this.sidebar, h('div', { class: 'editor-main' }, this.editorPane, this.previewPane, this.pdfHost));
-    this.element = h('div', { class: 'editor-shell' }, this.tabsBar, this.toolbar, body, statusbar);
+    this.element = h('div', { class: 'editor-shell' }, this.tabsWrap, this.toolbar, body, statusbar);
 
     this.sync = new ScrollSync({
       editorTopLine: () => this.editor?.getTopLine() ?? 1,
@@ -246,6 +264,48 @@ export class EditorView {
     });
   }
 
+  /** 标签栏横向滚动交互：滚轮横滚 + 溢出箭头 + 激活标签自动定位。 */
+  private installTabScrollInteraction() {
+    this.tabsBar.addEventListener('wheel', (e) => {
+      const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (delta !== 0 && this.tabsBar.scrollWidth > this.tabsBar.clientWidth) {
+        e.preventDefault();
+        this.tabsBar.scrollLeft += delta;
+      }
+    }, { passive: false });
+    this.tabsBar.addEventListener('scroll', () => this.updateTabScrollButtons(), { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.tabResizeObserver = new ResizeObserver(() => this.updateTabScrollButtons());
+      this.tabResizeObserver.observe(this.tabsBar);
+    }
+    window.addEventListener('resize', () => this.updateTabScrollButtons());
+  }
+
+  private scrollTabsBy(dx: number) {
+    this.tabsBar.scrollBy({ left: dx, behavior: 'smooth' });
+  }
+
+  private updateTabScrollButtons() {
+    const el = this.tabsBar;
+    const max = el.scrollWidth - el.clientWidth;
+    const overflow = max > 4;
+    this.tabScrollLeft.classList.toggle('visible', overflow && el.scrollLeft > 4);
+    this.tabScrollRight.classList.toggle('visible', overflow && el.scrollLeft < max - 4);
+  }
+
+  private scrollActiveTabIntoView() {
+    const active = this.tabsBar.querySelector<HTMLElement>('.doc-tab.active');
+    if (!active) return;
+    const el = this.tabsBar;
+    const left = active.offsetLeft;
+    const right = left + active.offsetWidth;
+    if (left < el.scrollLeft + 8) {
+      el.scrollTo({ left: Math.max(0, left - 8), behavior: 'smooth' });
+    } else if (right > el.scrollLeft + el.clientWidth - 8) {
+      el.scrollTo({ left: right - el.clientWidth + 8, behavior: 'smooth' });
+    }
+  }
+
   renderTabsBar() {
     this.tabsBar.replaceChildren();
     for (const tab of this.host.tabs) {
@@ -280,6 +340,11 @@ export class EditorView {
       title: t('newDoc'),
       onclick: () => this.host.newTab(),
     }));
+    // 渲染后保证激活标签可见，并刷新溢出箭头状态
+    requestAnimationFrame(() => {
+      this.updateTabScrollButtons();
+      this.scrollActiveTabIntoView();
+    });
   }
 
   private applyMode(mode: WorkMode) {
@@ -576,6 +641,7 @@ export class EditorView {
 
   destroy() {
     this.unlistenExternal?.();
+    this.tabResizeObserver?.disconnect();
     this.sync.detach();
     this.editor?.destroy();
     this.pdfViewer?.destroy();
