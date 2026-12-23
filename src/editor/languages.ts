@@ -68,3 +68,14 @@ export const commonLanguages = [
     load: async () => (await import('@codemirror/lang-go')).go(),
   }),
 ];
+
+/** 按文件扩展名匹配语言描述（用于源码模式打开非 Markdown 文件）。 */
+export function languageForExt(ext: string | null | undefined): LanguageDescription | null {
+  if (!ext) return null;
+  const e = ext.toLowerCase().replace(/^\./, '');
+  for (const desc of commonLanguages) {
+    if (desc.name.toLowerCase() === e) return desc;
+    if (desc.alias?.some((a) => a.toLowerCase() === e)) return desc;
+  }
+  return null;
+}

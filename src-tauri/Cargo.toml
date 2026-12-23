@@ -15,6 +15,13 @@ categories = ["text-editors"]
 name = "rustmd_lib"
 crate-type = ["rlib"]
 
+[features]
+# 默认启用 custom-protocol：直接 `cargo build --release` 也能产出可双击运行的
+# 独立可执行文件（内嵌前端资源），而非尝试连接 devUrl 导致 localhost 拒绝连接。
+# 代价：`tauri dev` 不再走 Vite HMR，而是加载 `dist/`（由 beforeDevCommand 先行构建）。
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -43,6 +50,7 @@ uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
 
 [dev-dependencies]
 tempfile = "3"

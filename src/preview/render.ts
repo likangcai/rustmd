@@ -7,6 +7,8 @@ import { enhanceEmoji, enhanceMath, enhanceMermaid, enhanceWikiLinks } from './p
 export interface RenderOptions {
   baseDir?: string | null;
   showGutter?: boolean;
+  /** 当前文档 TOC，用于将 [TOC] 占位替换为静态目录列表。 */
+  toc?: import('../types').TocItem[];
   onJumpToLine?: (line: number) => void;
 }
 
@@ -18,7 +20,11 @@ export class PreviewRenderer {
   async mount(html: string, frontmatter: FrontmatterEntry[], options: RenderOptions = {}) {
     const seq = ++this.renderSeq;
     const safe = DOMPurify.sanitize(html, {
-      ADD_ATTR: ['data-source-line', 'data-end-line', 'data-line', 'target', 'rel', 'id', 'checked', 'disabled', 'type'],
+      ADD_ATTR: [
+        'data-source-line', 'data-end-line', 'data-line', 'target', 'rel', 'id', 'checked', 'disabled', 'type',
+        // 插入菜单的 HTML 布局/音视频模板所需属性
+        'style', 'align', 'controls',
+      ],
       ADD_TAGS: ['input', 'details', 'summary'],
       FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form'],
     });
@@ -26,6 +32,10 @@ export class PreviewRenderer {
     const wrapper = h('div', { class: 'md-preview' });
     wrapper.innerHTML = safe;
     frag.append(wrapper);
+
+    if (options.toc?.length) {
+      this.replaceTocPlaceholder(options.toc);
+    }
 
     if (frontmatter.length > 0) {
       const fm = h('div', { class: 'md-frontmatter' });
@@ -51,6 +61,51 @@ export class PreviewRenderer {
       enhanceEmoji(this.host),
       enhanceWikiLinks(this.host),
     ]);
+  }
+
+  /** 将 [TOC] 占位块替换为静态目录列表（含锚点跳转）。 */
+  private replaceTocPlaceholder(toc: import('../types').TocItem[]) {
+    for (const block of Array.from(this.host.querySelectorAll<HTMLElement>('.md-block'))) {
+      if (block.textContent?.trim() !== '[TOC]') continue;
+      const nav = h('div', { class: 'md-toc-block' });
+      nav.append(this.buildTocList(toc));
+      block.replaceChildren(nav);
+    }
+  }
+
+  private buildTocList(items: import('../types').TocItem[]): HTMLElement {
+    // 按 level 构建嵌套列表
+    const rootUl = h('ul', { class: 'md-toc-list' });
+    let parent: HTMLElement = rootUl;
+    let prevLevel = 1;
+    for (const item of items) {
+      const level = Math.max(1, Math.min(item.level, 6));
+      if (level > prevLevel) {
+        const lastLi = parent.lastElementChild ?? h('li');
+        const sub = h('ul');
+        lastLi.append(sub);
+        parent.append(lastLi);
+        parent = sub;
+      } else if (level < prevLevel) {
+        let up = prevLevel - level;
+        while (up > 0 && parent.parentElement?.tagName === 'LI') {
+          parent = parent.parentElement.parentElement as HTMLElement;
+          up -= 1;
+        }
+      }
+      parent.append(
+        h('li', {}, h('a', {
+          href: `#${item.anchorId}`,
+          text: item.text,
+          onclick: (e: MouseEvent) => {
+            e.preventDefault();
+            document.getElementById(item.anchorId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          },
+        })),
+      );
+      prevLevel = level;
+    }
+    return rootUl;
   }
 
   private injectGutter(onJump?: (line: number) => void) {

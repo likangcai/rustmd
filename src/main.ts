@@ -3,7 +3,7 @@ import { api, isTauri, listenEvent } from './api';
 import type { AppHost } from './host';
 import { setLanguage, t } from './i18n';
 import { Router } from './router';
-import { applyTheme, watchSystemTheme } from './theme/theme';
+import { applyTheme, isEffectiveDark, watchSystemTheme } from './theme/theme';
 import type { AppConfig, AppView, DocumentTab, RecentFile } from './types';
 import { h, pickSavePath, showDialog, toast } from './ui';
 import { ConvertView } from './views/ConvertView';
@@ -30,7 +30,20 @@ const DEFAULT_CONFIG: AppConfig = {
   pluginUpdateChannel: 'stable',
   pluginMirror: null,
   autoCheckPluginUpdates: true,
+  assocSelected: [],
+  assocCustom: [],
 };
+
+/** Markdown 类扩展名（按 Markdown 渲染） */
+const MARKDOWN_EXTS = new Set(['md', 'markdown', 'mdown', 'mkd']);
+
+/** 已知文本/代码扩展名（源码模式打开，按扩展名高亮） */
+export const TEXT_EXTS = new Set([
+  'txt', 'log', 'csv', 'tsv',
+  'json', 'jsonc', 'yaml', 'yml', 'toml', 'xml', 'ini', 'conf', 'config', 'cfg', 'env', 'properties',
+  'html', 'htm', 'css', 'scss', 'js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'vue', 'svelte',
+  'py', 'pyi', 'rs', 'go', 'c', 'h', 'cpp', 'hpp', 'java', 'sql', 'sh', 'ps1', 'bat',
+]);
 
 class App implements AppHost {
   config: AppConfig = { ...DEFAULT_CONFIG };
@@ -85,11 +98,23 @@ class App implements AppHost {
     nav.append(
       h('div', { class: 'spacer' }),
       h('span', { class: 'badge', text: 'v0.9.0' }),
-      h('button', { class: 'btn icon ghost', text: '☾', title: t('switchTheme'), onclick: () => {
-        this.updateConfig({ theme: this.config.theme === 'dark' ? 'light' : 'dark' });
-      } }),
+      h('button', {
+        class: 'btn icon ghost theme-toggle',
+        text: '☾',
+        title: t('switchTheme'),
+        onclick: () => {
+          // 按「当前生效主题」取反，确保跟随系统模式下每次点击都有可见变化
+          this.updateConfig({ theme: isEffectiveDark(this.config.theme) ? 'light' : 'dark' });
+        },
+      }),
     );
     return nav;
+  }
+
+  /** 同步顶栏主题切换按钮的图标与当前生效主题一致。 */
+  private updateThemeToggleIcon() {
+    const btn = this.topbar.querySelector<HTMLButtonElement>('.theme-toggle');
+    if (btn) btn.textContent = isEffectiveDark(this.config.theme) ? '☀' : '☾';
   }
 
   private async init() {
@@ -126,6 +151,7 @@ class App implements AppHost {
     setLanguage(this.config.language);
     applyTheme(this.config.theme, this.config.uiFontScale);
     document.documentElement.style.setProperty('--editor-font-size', String(this.config.editorFontSize));
+    this.updateThemeToggleIcon();
     this.renderNav();
   }
 
@@ -176,6 +202,8 @@ class App implements AppHost {
     try {
       this.config = await api.updateConfig(patch);
       this.applyConfig();
+      // IPC 确认后再同步一次，保证设置页/编辑器状态与持久化值一致
+      window.dispatchEvent(new CustomEvent('rustmd:config-changed'));
     } catch (e) {
       toast(`保存设置失败：${String(e)}`, 'error');
     }
@@ -253,10 +281,15 @@ class App implements AppHost {
       }
       const lower = name.toLowerCase();
       const isPdf = lower.endsWith('.pdf');
-      const isTxt = lower.endsWith('.txt');
+      const ext = lower.includes('.') ? (lower.split('.').pop() ?? '') : '';
+      // Markdown 类按 Markdown 渲染；其余（文本/代码/未知文本格式）以源码模式打开并按扩展名高亮
       const fileType: DocumentTab['fileType'] = info.isDir
         ? 'folder'
-        : isPdf ? 'pdf' : isTxt ? 'text' : 'markdown';
+        : isPdf
+          ? 'pdf'
+          : MARKDOWN_EXTS.has(ext)
+            ? 'markdown'
+            : 'text';
       let content = '';
       let encoding = 'UTF-8';
       let eol = 'LF';

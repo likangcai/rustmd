@@ -1,11 +1,12 @@
 import { api, listenEvent } from '../api';
 import { CodeEditor } from '../editor/cm';
 import { buildToolbar } from '../editor/toolbar';
+import type { InsertContext } from '../editor/insertMenu';
 import { t } from '../i18n';
 import { PdfViewer } from '../preview/pdfViewer';
 import { PreviewRenderer } from '../preview/render';
 import { ScrollSync } from '../sync/scroll';
-import { applyTheme } from '../theme/theme';
+import { applyTheme, isEffectiveDark } from '../theme/theme';
 import { FileTree } from '../tree/FileTree';
 import { TocPanel } from '../toc/TocPanel';
 import type { DocumentTab, TocItem, WorkMode } from '../types';
@@ -29,6 +30,11 @@ export class EditorView {
   private statusLeft: HTMLElement;
   private statusRight: HTMLElement;
   private zoomSlider: HTMLInputElement;
+  private sliderDragging = false;
+  private tabsWrap: HTMLElement;
+  private tabScrollLeft: HTMLButtonElement;
+  private tabScrollRight: HTMLButtonElement;
+  private tabResizeObserver: ResizeObserver | null = null;
 
   private editor: CodeEditor | null = null;
   private preview: PreviewRenderer;
@@ -46,6 +52,20 @@ export class EditorView {
 
   constructor(private host: AppHost) {
     this.tabsBar = h('div', { class: 'editor-tabs' });
+    this.tabScrollLeft = h('button', {
+      class: 'tabs-scroll-btn left',
+      text: '‹',
+      title: '向左滚动标签',
+      onclick: () => this.scrollTabsBy(-280),
+    });
+    this.tabScrollRight = h('button', {
+      class: 'tabs-scroll-btn right',
+      text: '›',
+      title: '向右滚动标签',
+      onclick: () => this.scrollTabsBy(280),
+    });
+    this.tabsWrap = h('div', { class: 'tabs-wrap' }, this.tabScrollLeft, this.tabsBar, this.tabScrollRight);
+    this.installTabScrollInteraction();
     this.toolbar = h('div', { class: 'toolbar' });
     this.editorHost = h('div', { class: 'editor-host' });
     this.editorPane = h('div', { class: 'editor-pane' }, this.editorHost);
@@ -71,11 +91,26 @@ export class EditorView {
       value: String(this.host.config.previewZoom),
       title: '预览缩放',
       oninput: (e: Event) => {
+        // 拖动过程中仅本地应用，避免每次 input 都触发 IPC 与全局事件风暴
         const val = Number((e.target as HTMLInputElement).value);
         this.applyZoom(val);
-        this.host.updateConfig({ previewZoom: val });
+        window.dispatchEvent(new CustomEvent('rustmd:preview-zoom', { detail: val }));
       },
+      onchange: (e: Event) => {
+        const val = Number((e.target as HTMLInputElement).value);
+        this.sliderDragging = false;
+        void this.host.updateConfig({ previewZoom: val });
+      },
+      onpointerdown: () => { this.sliderDragging = true; },
+      onpointerup: () => { this.sliderDragging = false; },
     }) as HTMLInputElement;
+    // 兜底：指针在滑块外释放时恢复状态栏刷新
+    window.addEventListener('pointerup', () => {
+      if (this.sliderDragging) {
+        this.sliderDragging = false;
+        this.renderStatus();
+      }
+    });
 
     const statusbar = h(
       'div',
@@ -85,7 +120,7 @@ export class EditorView {
       this.statusRight,
     );
     const body = h('div', { class: 'editor-body' }, this.sidebar, h('div', { class: 'editor-main' }, this.editorPane, this.previewPane, this.pdfHost));
-    this.element = h('div', { class: 'editor-shell' }, this.tabsBar, this.toolbar, body, statusbar);
+    this.element = h('div', { class: 'editor-shell' }, this.tabsWrap, this.toolbar, body, statusbar);
 
     this.sync = new ScrollSync({
       editorTopLine: () => this.editor?.getTopLine() ?? 1,
@@ -131,11 +166,24 @@ export class EditorView {
       fileMenu.append(h('option', { value, text: label }));
     }
     actions.append(fileMenu);
-    this.toolbar.append(actions, h('div', { class: 'sep' }), buildToolbar(() => this.editor));
+    this.toolbar.append(actions, h('div', { class: 'sep' }), buildToolbar(() => this.insertCtx()));
     this.toolbar.append(
       h('div', { class: 'spacer' }),
       h('button', { class: 'tool-btn', text: '↻', title: '手动刷新预览', onclick: () => this.refreshPreview() }),
     );
+  }
+
+  /** 插入菜单上下文：编辑器不可用（如 PDF/文件夹视图）时返回 null。 */
+  private insertCtx(): InsertContext | null {
+    const ed = this.editor;
+    const tab = this.host.activeTab;
+    if (!ed || !tab || tab.readOnly) return null;
+    return {
+      editor: ed,
+      toc: tab.toc,
+      insert: (text) => ed.insertText(text),
+      wrap: (prefix, suffix, placeholder) => ed.wrapSelection(prefix, suffix, placeholder),
+    };
   }
 
   private renderSidebarHead() {
@@ -193,7 +241,11 @@ export class EditorView {
     } else {
       this.editor.setContent(tab.content);
     }
-    this.editor.setSyntaxHighlight(tab.fileType === 'markdown' && this.host.config.editorSyntaxHighlight);
+    const tabExt = tab.path?.slice(tab.path.lastIndexOf('.') + 1).toLowerCase() ?? null;
+    void this.editor.setSyntaxState(
+      this.host.config.editorSyntaxHighlight,
+      tab.fileType === 'markdown' ? { kind: 'markdown' } : { kind: 'code', ext: tabExt },
+    );
     this.editor.setFontSize(this.host.config.editorFontSize);
     this.editor.setReadOnly(tab.readOnly);
     this.switching = false;
@@ -237,6 +289,48 @@ export class EditorView {
     });
   }
 
+  /** 标签栏横向滚动交互：滚轮横滚 + 溢出箭头 + 激活标签自动定位。 */
+  private installTabScrollInteraction() {
+    this.tabsBar.addEventListener('wheel', (e) => {
+      const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+      if (delta !== 0 && this.tabsBar.scrollWidth > this.tabsBar.clientWidth) {
+        e.preventDefault();
+        this.tabsBar.scrollLeft += delta;
+      }
+    }, { passive: false });
+    this.tabsBar.addEventListener('scroll', () => this.updateTabScrollButtons(), { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      this.tabResizeObserver = new ResizeObserver(() => this.updateTabScrollButtons());
+      this.tabResizeObserver.observe(this.tabsBar);
+    }
+    window.addEventListener('resize', () => this.updateTabScrollButtons());
+  }
+
+  private scrollTabsBy(dx: number) {
+    this.tabsBar.scrollBy({ left: dx, behavior: 'smooth' });
+  }
+
+  private updateTabScrollButtons() {
+    const el = this.tabsBar;
+    const max = el.scrollWidth - el.clientWidth;
+    const overflow = max > 4;
+    this.tabScrollLeft.classList.toggle('visible', overflow && el.scrollLeft > 4);
+    this.tabScrollRight.classList.toggle('visible', overflow && el.scrollLeft < max - 4);
+  }
+
+  private scrollActiveTabIntoView() {
+    const active = this.tabsBar.querySelector<HTMLElement>('.doc-tab.active');
+    if (!active) return;
+    const el = this.tabsBar;
+    const left = active.offsetLeft;
+    const right = left + active.offsetWidth;
+    if (left < el.scrollLeft + 8) {
+      el.scrollTo({ left: Math.max(0, left - 8), behavior: 'smooth' });
+    } else if (right > el.scrollLeft + el.clientWidth - 8) {
+      el.scrollTo({ left: right - el.clientWidth + 8, behavior: 'smooth' });
+    }
+  }
+
   renderTabsBar() {
     this.tabsBar.replaceChildren();
     for (const tab of this.host.tabs) {
@@ -271,6 +365,11 @@ export class EditorView {
       title: t('newDoc'),
       onclick: () => this.host.newTab(),
     }));
+    // 渲染后保证激活标签可见，并刷新溢出箭头状态
+    requestAnimationFrame(() => {
+      this.updateTabScrollButtons();
+      this.scrollActiveTabIntoView();
+    });
   }
 
   private applyMode(mode: WorkMode) {
@@ -287,8 +386,12 @@ export class EditorView {
   }
 
   private applyZoom(zoom: number) {
-    this.previewDoc.style.setProperty('--preview-zoom', String(zoom));
+    // 使用 CSS zoom 整体缩放预览（Chromium 布局式缩放），
+    // 避免 font-size 缩放导致 Mermaid SVG / KaTeX 固定宽度元素溢出错位
+    this.previewDoc.style.setProperty('zoom', String(zoom));
     this.zoomSlider.value = String(zoom);
+    const pct = this.statusRight.querySelector<HTMLElement>('.zoom-pct');
+    if (pct) pct.textContent = `${Math.round(zoom * 100)}%`;
   }
 
   private onEditorChange(content: string) {
@@ -331,6 +434,7 @@ export class EditorView {
       await this.preview.mount(parsed.html, parsed.frontmatter, {
         baseDir,
         showGutter: tab.mode === 'split',
+        toc: tab.toc,
         onJumpToLine: (line) => this.editor?.scrollToLine(line, true),
       });
       this.renderStatus();
@@ -382,6 +486,8 @@ export class EditorView {
 
   private renderStatus() {
     const tab = this.host.activeTab;
+    // 拖动缩放滑块期间跳过重建，避免打断拖动与渲染抖动
+    if (this.sliderDragging) return;
     clear(this.statusLeft);
     clear(this.statusRight);
     if (!tab) {
@@ -417,9 +523,10 @@ export class EditorView {
       h('div', { class: 'sep' }),
       h('button', {
         class: `status-btn ${this.sidebarVisible ? 'active' : ''}`,
-        text: '☰',
+        text: t('toc'),
         title: t('toc'),
         onclick: () => {
+          // 参考 mdput：状态栏「目录」按钮展开/收缩左侧目录面板
           this.sidebarVisible = !this.sidebarVisible;
           this.sidebar.classList.toggle('collapsed', !this.sidebarVisible);
           this.renderStatus();
@@ -427,14 +534,14 @@ export class EditorView {
       }),
       h('button', {
         class: 'status-btn',
-        text: this.host.config.theme === 'dark' ? '☀' : '☾',
+        text: isEffectiveDark(this.host.config.theme) ? '☀' : '☾',
         title: t('switchTheme'),
         onclick: () => {
-          const next = this.host.config.theme === 'dark' ? 'light' : 'dark';
-          this.host.updateConfig({ theme: next });
+          // 按「当前生效主题」取反，跟随系统模式下每次点击都有可见变化
+          this.host.updateConfig({ theme: isEffectiveDark(this.host.config.theme) ? 'light' : 'dark' });
         },
       }),
-      h('span', { text: '100%' }),
+      h('span', { class: 'status-item zoom-pct', text: `${Math.round(this.host.config.previewZoom * 100)}%` }),
       this.zoomSlider,
     );
   }
@@ -446,7 +553,10 @@ export class EditorView {
     tab.scrollTop = this.editor?.getScrollTop() ?? 0;
     tab.mode = mode;
     this.applyMode(mode);
-    if (mode === 'split') void this.refreshPreview();
+    // 任何模式切换后都刷新预览（gutter/布局随模式变化）并让编辑器重新测量，
+    // 防止面板宽度变化后内容没有自适应而向右扩展
+    void this.refreshPreview();
+    requestAnimationFrame(() => this.editor?.view.requestMeasure());
     this.renderStatus();
   }
 
@@ -544,12 +654,21 @@ export class EditorView {
       this.applyZoom(cfg.previewZoom);
       applyTheme(cfg.theme, cfg.uiFontScale);
       const themeBtn = this.statusRight.querySelector<HTMLButtonElement>('button[title="切换主题"], button[title="Switch Theme"]');
-      if (themeBtn) themeBtn.textContent = cfg.theme === 'dark' ? '☀' : '☾';
+      if (themeBtn) themeBtn.textContent = isEffectiveDark(cfg.theme) ? '☀' : '☾';
+      this.renderStatus();
+    });
+    // 缩放滑块拖动中的轻量事件：仅应用缩放，不触发状态栏重建
+    window.addEventListener('rustmd:preview-zoom', (e) => {
+      const val = (e as CustomEvent<number>).detail;
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        this.applyZoom(Math.max(0.5, Math.min(2, val)));
+      }
     });
   }
 
   destroy() {
     this.unlistenExternal?.();
+    this.tabResizeObserver?.disconnect();
     this.sync.detach();
     this.editor?.destroy();
     this.pdfViewer?.destroy();

@@ -2957,6 +2957,7 @@ dependencies = [
  "tempfile",
  "ureq",
  "uuid",
+ "windows",
  "winreg 0.55.0",
  "zip",
 ]

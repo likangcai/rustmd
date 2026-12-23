@@ -1,5 +1,7 @@
 import { t } from '../i18n';
 import type { AppHost } from '../host';
+import type { AssocState } from '../types';
+import { api } from '../api';
 import { h, pickDirectory, toast } from '../ui';
 
 function row(label: string, hint: string, control: HTMLElement): HTMLElement {
@@ -97,7 +99,12 @@ export class GeneralSettings {
         max: '2',
         step: '0.05',
         value: String(cfg.previewZoom),
-        oninput: (e: Event) => this.host.updateConfig({ previewZoom: Number((e.target as HTMLInputElement).value) }),
+        oninput: (e: Event) => {
+          // 拖动中只发轻量事件实时预览，松手（change）才持久化
+          const val = Number((e.target as HTMLInputElement).value);
+          window.dispatchEvent(new CustomEvent('rustmd:preview-zoom', { detail: val }));
+        },
+        onchange: (e: Event) => this.host.updateConfig({ previewZoom: Number((e.target as HTMLInputElement).value) }),
       })),
       row(t('largeDocThreshold'), '超过阈值自动降级为停笔刷新', h('input', {
         class: 'input',
@@ -135,7 +142,140 @@ export class GeneralSettings {
         h('button', { class: cfg.defaultWordMode === 'omml' ? 'active' : '', text: 'OMML (插件)', onclick: () => this.host.updateConfig({ defaultWordMode: 'omml' }) }),
       )),
       row('自动检查插件更新', '', this.switch(cfg.autoCheckPluginUpdates, (v) => this.host.updateConfig({ autoCheckPluginUpdates: v }))),
+      row('文件关联', '选择双击文件时使用 rustmd 打开的扩展名', h('button', {
+        class: 'btn sm',
+        text: '配置关联…',
+        onclick: () => void this.openAssocDialog(),
+      })),
     );
+  }
+
+  /** 文件关联对话框：分组复选 + 自定义后缀（参考 mdput）。 */
+  private async openAssocDialog() {
+    let state: AssocState;
+    try {
+      state = await api.queryFileAssoc();
+    } catch (e) {
+      toast(`读取文件关联失败：${String(e)}`, 'error');
+      return;
+    }
+    const selected = new Set(state.selected);
+    const custom = new Set(state.custom);
+
+    const backdrop = h('div', { class: 'dialog-backdrop' });
+    const close = () => backdrop.remove();
+    const countSpan = h('span', { class: 'muted' });
+    const updateCount = () => {
+      countSpan.textContent = `已选择 ${selected.size + custom.size} 项`;
+    };
+
+    const groupsBox = h('div', { class: 'assoc-groups' });
+    for (const group of state.groups) {
+      const box = h('div', { class: 'assoc-group' });
+      box.append(h('div', { class: 'assoc-group-title', text: group.name }));
+      for (const item of group.extensions) {
+        const checked = selected.has(item.ext);
+        const chip = h('button', {
+          class: `assoc-chip ${checked ? 'checked' : ''}`,
+          text: item.ext,
+          title: item.associated ? '当前已关联' : '未关联',
+          onclick: () => {
+            if (selected.has(item.ext)) selected.delete(item.ext);
+            else selected.add(item.ext);
+            chip.classList.toggle('checked', selected.has(item.ext));
+            updateCount();
+          },
+        });
+        box.append(chip);
+      }
+      groupsBox.append(box);
+    }
+
+    // 自定义后缀
+    const customBox = h('div', { class: 'assoc-chips' });
+    const renderCustom = () => {
+      customBox.replaceChildren();
+      for (const ext of custom) {
+        customBox.append(
+          h('button', {
+            class: 'assoc-chip checked',
+            text: `${ext} ×`,
+            title: '点击移除',
+            onclick: () => {
+              custom.delete(ext);
+              renderCustom();
+              updateCount();
+            },
+          }),
+        );
+      }
+      if (custom.size === 0) customBox.append(h('span', { class: 'muted', text: '暂无自定义后缀' }));
+    };
+    renderCustom();
+    const customInput = h('input', { class: 'input', placeholder: '例如 .mdx、notes（支持多个后缀，空格分隔）', style: 'flex:1' });
+    const addCustom = () => {
+      for (const raw of (customInput.value as string).split(/[\s,;，；]+/)) {
+        const ext = raw.trim().toLowerCase();
+        if (!ext) continue;
+        const norm = ext.startsWith('.') ? ext : `.${ext}`;
+        if (!/^\.[a-z0-9_\-]+$/.test(norm)) {
+          toast(`无效后缀：${raw}`, 'error');
+          continue;
+        }
+        custom.add(norm);
+      }
+      customInput.value = '';
+      renderCustom();
+      updateCount();
+    };
+
+    updateCount();
+    const actions = h('div', { class: 'dialog-actions', style: 'width:100%;justify-content:space-between' });
+    const applyBtn = h('button', {
+      class: 'btn primary',
+      text: '应用关联',
+      onclick: async () => {
+        const list = [...selected];
+        const customList = [...custom];
+        try {
+          await this.host.updateConfig({ assocSelected: list, assocCustom: customList });
+          const msg = await api.applyFileAssoc(list, customList);
+          toast(msg, 'success');
+          close();
+        } catch (e) {
+          toast(`应用文件关联失败：${String(e)}`, 'error');
+        }
+      },
+    });
+    actions.append(
+      h('button', { class: 'btn ghost', text: '清空', onclick: () => {
+        selected.clear();
+        custom.clear();
+        for (const chip of groupsBox.querySelectorAll('.assoc-chip.checked')) chip.classList.remove('checked');
+        renderCustom();
+        updateCount();
+      } }),
+      countSpan,
+      h('div', { style: 'display:flex;gap:8px' },
+        h('button', { class: 'btn ghost', text: '关闭', onclick: close }),
+        applyBtn,
+      ),
+    );
+
+    const dialog = h(
+      'div',
+      { class: 'dialog assoc-dialog' },
+      h('h3', { text: '文件关联' }),
+      h('p', { class: 'page-desc', text: '选择要使用 rustmd 打开的文件类型。' }),
+      groupsBox,
+      h('div', { class: 'assoc-group-title', text: '自定义后缀', style: 'margin-top:14px' }),
+      h('div', { style: 'display:flex;gap:8px;margin-bottom:10px' }, customInput,
+        h('button', { class: 'btn sm', text: '添加', onclick: addCustom })),
+      customBox,
+      actions,
+    );
+    backdrop.append(dialog);
+    document.body.append(backdrop);
   }
 
   private switch(on: boolean, onChange: (v: boolean) => void): HTMLElement {

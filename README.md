@@ -89,9 +89,13 @@ git clone https://github.com/likangcai/rustmd.git
 git clone https://gitee.com/yingzi_shadow/rustmd.git
 cd rustmd
 npm install
-npm run tauri:dev      # 开发模式
-npm run tauri:build    # 构建发布版与安装包
+npm run build                                  # 构建前端（dist/）
+cargo build --release                          # 直接产出可双击运行的 rustmd.exe
+npm run tauri:build                            # 构建 NSIS/MSI 安装包
+npm run tauri:dev                              # 运行应用（加载 dist/，Rust 改动热重载）
 ```
+
+> 说明：`custom-protocol` feature 默认启用，`cargo build --release` 直接产出内嵌前端资源的独立 exe；`tauri dev` 因此加载 `dist/` 而非 Vite HMR，前端样式迭代可临时运行 `npm run dev` 在浏览器中查看。
 
 仅构建前端或后端：
 

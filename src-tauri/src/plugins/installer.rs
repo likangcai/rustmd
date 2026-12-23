@@ -178,7 +178,14 @@ pub fn download_and_install(app: &AppHandle, id: &str) -> Result<String, String>
             .timeout_global(Some(std::time::Duration::from_secs(120)))
             .build()
             .call()
-            .map_err(|e| format!("下载失败（请检查网络或使用离线包）: {e}"))?;
+            .map_err(|e| match e {
+                // 404：插件包尚未发布（官方清单占位地址），引导使用离线包导入
+                ureq::Error::StatusCode(404) => {
+                    "插件包尚未发布（HTTP 404）：请使用插件管理页「导入离线包」导入本地插件包，或等待官方发布后重试".into()
+                }
+                ureq::Error::StatusCode(code) => format!("下载失败：HTTP {code}（请检查网络或使用离线包）"),
+                other => format!("下载失败（请检查网络或使用离线包）: {other}"),
+            })?;
         if !resp.status().is_success() {
             return Err(format!("下载失败: HTTP {}", resp.status()));
         }

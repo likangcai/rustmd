@@ -30,7 +30,10 @@ pub enum UiFontScale {
     #[default]
     Normal,
     Large,
+    // 前端与配置统一使用小写 xlarge/xxlarge（alias 兼容旧 camelCase 值）
+    #[serde(rename = "xlarge", alias = "xLarge")]
     XLarge,
+    #[serde(rename = "xxlarge", alias = "xXLarge")]
     XXLarge,
 }
 
@@ -107,6 +110,12 @@ pub struct AppConfig {
     pub plugin_update_channel: UpdateChannel,
     pub plugin_mirror: Option<String>,
     pub auto_check_plugin_updates: bool,
+    /// 文件关联选中的扩展名（空 = 默认全选）
+    #[serde(default)]
+    pub assoc_selected: Vec<String>,
+    /// 用户自定义关联后缀
+    #[serde(default)]
+    pub assoc_custom: Vec<String>,
 }
 
 impl Default for AppConfig {
@@ -130,6 +139,8 @@ impl Default for AppConfig {
             plugin_update_channel: UpdateChannel::Stable,
             plugin_mirror: None,
             auto_check_plugin_updates: true,
+            assoc_selected: Vec::new(),
+            assoc_custom: Vec::new(),
         }
     }
 }
@@ -143,6 +154,15 @@ impl AppConfig {
         }
         self.preview_zoom = self.preview_zoom.clamp(0.5, 2.5);
         self.large_doc_threshold_kb = self.large_doc_threshold_kb.clamp(50, 10_000);
+        let norm_ext = |s: &String| {
+            let t = s.trim().to_lowercase();
+            if t.starts_with('.') { t } else { format!(".{t}") }
+        };
+        for ext in self.assoc_selected.iter_mut().chain(self.assoc_custom.iter_mut()) {
+            *ext = norm_ext(ext);
+        }
+        self.assoc_selected.retain(|e| !e.trim().is_empty());
+        self.assoc_custom.retain(|e| !e.trim().is_empty());
     }
 }
 
@@ -310,5 +330,34 @@ impl AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_font_scale_uses_lowercase_serialization() {
+        // 回归：前端发送 xlarge/xxlarge，后端需接受且序列化保持小写
+        let parsed: UiFontScale = serde_json::from_str("\"xxlarge\"").unwrap();
+        assert!(matches!(parsed, UiFontScale::XXLarge));
+        let parsed: UiFontScale = serde_json::from_str("\"xlarge\"").unwrap();
+        assert!(matches!(parsed, UiFontScale::XLarge));
+        // alias 兼容历史 camelCase 值
+        let legacy: UiFontScale = serde_json::from_str("\"xXLarge\"").unwrap();
+        assert!(matches!(legacy, UiFontScale::XXLarge));
+        assert_eq!(serde_json::to_string(&UiFontScale::XXLarge).unwrap(), "\"xxlarge\"");
+    }
+
+    #[test]
+    fn assoc_ext_normalized_in_config() {
+        let mut cfg = AppConfig::default();
+        cfg.assoc_selected = vec!["md".into(), ".JSON".into()];
+        cfg.assoc_custom = vec!["notes".into()];
+        cfg.normalize();
+        assert!(cfg.assoc_selected.contains(&".md".to_string()));
+        assert!(cfg.assoc_selected.contains(&".json".to_string()));
+        assert!(cfg.assoc_custom.contains(&".notes".to_string()));
     }
 }

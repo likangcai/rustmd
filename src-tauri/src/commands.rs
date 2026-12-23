@@ -135,8 +135,49 @@ pub fn update_config(
 }
 
 #[tauri::command]
-pub fn register_file_assoc() -> Result<String, String> {
-    crate::platform::file_assoc::register()
+pub fn register_file_assoc(state: State<'_, AppState>) -> Result<String, String> {
+    // 兼容旧入口：按当前配置应用关联（首次使用时为默认全选 + PDF）
+    let (selected, custom) = {
+        let cfg = state.config.read().unwrap();
+        let sel = if cfg.assoc_selected.is_empty() {
+            crate::platform::file_assoc::all_assoc_extensions()
+        } else {
+            cfg.assoc_selected.clone()
+        };
+        (sel, cfg.assoc_custom.clone())
+    };
+    crate::platform::file_assoc::apply_assoc(&selected, &custom)
+}
+
+#[tauri::command]
+pub fn query_file_assoc(state: State<'_, AppState>) -> crate::platform::file_assoc::AssocState {
+    let (selected, custom) = {
+        let cfg = state.config.read().unwrap();
+        let sel = if cfg.assoc_selected.is_empty() {
+            crate::platform::file_assoc::all_assoc_extensions()
+        } else {
+            cfg.assoc_selected.clone()
+        };
+        (sel, cfg.assoc_custom.clone())
+    };
+    crate::platform::file_assoc::query_assoc_state(&selected, &custom)
+}
+
+#[tauri::command]
+pub fn apply_file_assoc(
+    state: State<'_, AppState>,
+    selected: Vec<String>,
+    custom: Vec<String>,
+) -> Result<String, String> {
+    let msg = crate::platform::file_assoc::apply_assoc(&selected, &custom)?;
+    {
+        let mut cfg = state.config.write().unwrap();
+        cfg.assoc_selected = selected;
+        cfg.assoc_custom = custom;
+        cfg.normalize();
+    }
+    state.save_config()?;
+    Ok(msg)
 }
 
 #[tauri::command]
