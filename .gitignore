@@ -43,3 +43,8 @@ Desktop.ini
 
 # 本地归档的原始需求文档，不纳入版本控制/不推送远程
 docs/archive/
+
+# 插件构建产物
+plugins/*/target/
+# 插件打包产物（上传到 GitHub Releases 的 plugins 标签）
+plugins/dist/

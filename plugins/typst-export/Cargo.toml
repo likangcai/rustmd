@@ -1,0 +1,20 @@
+[package]
+name = "rustmd-typst-export"
+version = "0.1.0"
+edition = "2021"
+description = "rustmd 插件：Markdown → Typst 源文件，并在检测到 Typst CLI 时编译 PDF / SVG / PNG"
+
+[[bin]]
+name = "typst-export"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+panic = "abort"

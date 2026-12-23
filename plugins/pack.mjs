@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+/**
+ * rustmd 插件打包脚本：
+ *   node plugins/pack.mjs [--skip-build]
+ *
+ * 1. cargo build --release 各插件（--skip-build 跳过）
+ * 2. 生成 manifest.json + plugin.json 并打包 zip（PowerShell Compress-Archive）
+ * 3. 输出 sha256 / size，并生成 builtin_catalog 更新片段
+ *
+ * 产物位于 plugins/dist/，上传到 GitHub Releases 的 `plugins` 标签即可：
+ *   gh release create plugins plugins/dist/*.zip --title "rustmd plugins"
+ * （或在 GitHub 网页 Release 中上传，tag 命名为 plugins）
+ */
+import { execSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+const dist = path.join(root, 'dist');
+const skipBuild = process.argv.includes('--skip-build');
+const API_VERSION = 1;
+
+const PLUGINS = [
+  {
+    id: 'typst_export',
+    crate: 'typst-export',
+    bin: 'typst-export.exe',
+    zipName: 'typst-export-v0.1.0/typst_export.zip',
+    version: '0.1.0',
+    name: 'Typst 排版导出',
+    description: 'Markdown → Typst 源文件；检测到 Typst CLI 时编译 PDF / SVG / PNG（多页 PNG 打包 ZIP）。',
+    category: 'PDF / 排版与字体',
+    license: 'Apache-2.0',
+    capabilities: ['export_typst'],
+    platforms: ['windows'],
+  },
+  {
+    id: 'convert_md',
+    crate: 'convert-md',
+    bin: 'convert-md.exe',
+    zipName: 'convert-md-v0.1.0/convert_md.zip',
+    version: '0.1.0',
+    name: '文件转 MD 引擎',
+    description: 'Word(.docx) / EPUB / HTML → Markdown 基础转换（标题、粗斜体、列表、表格、超链接）。',
+    category: '文件转换',
+    license: 'MIT',
+    capabilities: ['convert_to_md'],
+    platforms: ['windows'],
+  },
+  {
+    id: 'shell_integration',
+    crate: 'shell-integration',
+    bin: 'shell-integration.exe',
+    zipName: 'shell-integration-v0.1.0/shell_integration.zip',
+    version: '0.1.0',
+    name: '右键 Shell 集成',
+    description: '在 Windows 资源管理器右键菜单中添加「用 rustmd 打开」（add/remove/status）。',
+    category: '系统集成',
+    license: 'MIT',
+    capabilities: ['shell_integration'],
+    platforms: ['windows'],
+  },
+];
+
+if (!fs.existsSync(dist)) fs.mkdirSync(dist, { recursive: true });
+
+for (const p of PLUGINS) {
+  const crateDir = path.join(root, p.crate);
+  if (!skipBuild) {
+    console.log(`\n=== 构建 ${p.id} ===`);
+    execSync('cargo build --release', { cwd: crateDir, stdio: 'inherit' });
+  }
+  const binPath = path.join(crateDir, 'target', 'release', p.bin);
+  if (!fs.existsSync(binPath)) {
+    console.error(`缺少产物: ${binPath}`);
+    process.exit(1);
+  }
+
+  const manifest = {
+    id: p.id,
+    name: p.name,
+    description: p.description,
+    category: p.category,
+    version: p.version,
+    apiVersion: API_VERSION,
+    platforms: p.platforms,
+    downloadUrl: `https://github.com/likangcai/rustmd/releases/download/plugins/${p.zipName}`,
+    sha256: '',
+    license: p.license,
+  };
+  const descriptor = {
+    protocolVersion: 2,
+    entry: p.bin,
+    capabilities: p.capabilities,
+    timeoutSecs: 180,
+    description: p.description,
+  };
+
+  const manifestPath = path.join(dist, 'manifest.json');
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+  const descriptorPath = path.join(dist, 'plugin.json');
+  fs.writeFileSync(descriptorPath, JSON.stringify(descriptor, null, 2));
+
+  const zipPath = path.join(dist, p.zipName.replace('/', '-'));
+  fs.rmSync(zipPath, { force: true });
+  console.log(`打包 ${path.basename(zipPath)}`);
+  execSync(
+    `powershell -NoProfile -Command "Compress-Archive -Force -Path '${manifestPath}','${descriptorPath}','${binPath}' -DestinationPath '${zipPath}'"`,
+    { stdio: 'inherit' },
+  );
+  fs.rmSync(manifestPath);
+  fs.rmSync(descriptorPath);
+
+  const bytes = fs.readFileSync(zipPath);
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const binSize = fs.statSync(binPath).size;
+  console.log(`  sha256: ${sha256}`);
+  console.log(`  包体积: ${(bytes.length / 1024 / 1024).toFixed(2)} MB，安装体积约 ${(binSize / 1024 / 1024).toFixed(2)} MB`);
+}
+
+console.log('\n=== builtin_catalog 更新片段（复制到 src-tauri/src/plugins/manifest.rs）===');
+for (const p of PLUGINS) {
+  const bytes = fs.statSync(path.join(dist, p.zipName.replace('/', '-')));
+  const binSize = fs.statSync(path.join(root, p.crate, 'target', 'release', p.bin)).size;
+  console.log(`// ${p.id}`);
+  console.log(`//   size_bytes: ${(bytes.size / 1024).toFixed(0)} * 1024,`);
+  console.log(`//   installed_size_bytes: ${(binSize / 1024).toFixed(0)} * 1024,`);
+}
+console.log('\nsha256 见上方输出（写入各 catalog 条目的 sha256 字段以启用官方哈希校验）。');
+console.log(`发布步骤：在 GitHub Releases 创建 tag 为 plugins 的 Release，上传 plugins/dist/ 下的全部 zip。`);
