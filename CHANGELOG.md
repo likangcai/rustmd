@@ -6,7 +6,8 @@
 
 ### 新增
 - **HTML 文件网页预览**：.html/.htm 文件打开默认显示渲染后的网页效果（沙箱 iframe，脚本在隔离 origin 中执行），状态栏「网页预览/源码模式」可切换
-- 设置页内容自适应居中（关于我们等区块原为固定 720px 左对齐，右侧留白）
+- 设置页内容自适应居中
+- 修复首页在窄窗口下横向溢出被裁切：#app / viewHost / .home-shell 补 min-width:0 防止 flex 子项被 nowrap 表格撑破，最近文档表格改为 table-layout:fixed 固定列宽（长路径省略号）（关于我们等区块原为固定 720px 左对齐，右侧留白）
 - **真实插件本体**：新增 `plugins/` 目录，实现三个符合 v2 契约的 sidecar 插件并可发布安装——
   - `convert_md`：Word(.docx) / EPUB / HTML → Markdown（标题、粗斜体、列表、表格、超链接）；
   - `typst_export`：Markdown → Typst 源文件，检测到 Typst CLI 时编译 PDF/SVG/PNG（多页 PNG 打包 ZIP，frontmatter 自动剥离）；
