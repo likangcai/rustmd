@@ -28,6 +28,8 @@ X . Y . Z
 - `package.json` → `version`
 - `src-tauri/tauri.conf.json` → `version`
 
+前端 UI 显示的版本号（顶栏徽章与「关于我们」）由 `vite.config.ts` 从 `package.json` 注入 `__APP_VERSION__`，无需单独维护；与上三处同源。
+
 CI 的 `check-version` 作业会在打 tag 时校验三者与 tag 严格一致，不一致则终止打包。
 
 ## 发布流程（打 tag 触发三平台打包）

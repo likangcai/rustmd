@@ -1,8 +1,11 @@
 import { defineConfig } from 'vite';
+import pkg from './package.json';
 
 const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
+  // 前端版本号从 package.json 单一来源注入，避免 UI 硬编码与版本号失步
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   clearScreen: false,
   server: {
     port: 1420,
