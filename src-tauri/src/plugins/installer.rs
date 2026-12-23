@@ -411,3 +411,52 @@ mod tests {
         assert!(!root.join("bad_desc").join("0.1.0.tmp").exists());
     }
 }
+
+#[cfg(test)]
+mod manifest_shape_tests {
+    use super::*;
+
+    /// 回归：pack.mjs 生成的 zip 内 manifest.json 必须能被 PluginManifest 反序列化。
+    /// 曾因缺少 sizeBytes/installedSizeBytes 字段导致离线导入报
+    /// "missing field `sizeBytes`"。
+    #[test]
+    fn packed_manifest_json_deserializes() {
+        let json = r#"{
+          "id": "convert_md",
+          "name": "文件转 MD 引擎",
+          "description": "Word(.docx) / EPUB / HTML → Markdown",
+          "category": "文件转换",
+          "version": "0.1.1",
+          "apiVersion": 1,
+          "platforms": ["windows"],
+          "downloadUrl": "https://github.com/likangcai/rustmd/releases/download/plugins/convert-md-v0.1.1/convert_md.zip",
+          "sizeBytes": 261874,
+          "installedSizeBytes": 491008,
+          "sha256": "",
+          "license": "MIT"
+        }"#;
+        let manifest: PluginManifest = serde_json::from_str(json).expect("pack.mjs 的 manifest.json 必须可解析");
+        assert_eq!(manifest.id, "convert_md");
+        assert_eq!(manifest.version, "0.1.1");
+    }
+
+    #[test]
+    fn packed_manifest_without_size_bytes_is_rejected_with_clear_error() {
+        let json = r#"{
+          "id": "convert_md",
+          "name": "文件转 MD 引擎",
+          "description": "缺 sizeBytes 的历史缺陷包",
+          "category": "文件转换",
+          "version": "0.1.1",
+          "apiVersion": 1,
+          "platforms": ["windows"],
+          "downloadUrl": "",
+          "license": "MIT"
+        }"#;
+        let err = match serde_json::from_str::<PluginManifest>(json) {
+            Ok(_) => panic!("缺少 sizeBytes 的清单不应解析成功"),
+            Err(e) => e.to_string(),
+        };
+        assert!(err.contains("sizeBytes"), "错误信息应指向缺失字段: {err}");
+    }
+}

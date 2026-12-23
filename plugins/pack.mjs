@@ -27,8 +27,8 @@ const PLUGINS = [
     id: 'typst_export',
     crate: 'typst-export',
     bin: 'typst-export.exe',
-    zipName: 'typst-export-v0.1.0/typst_export.zip',
-    version: '0.1.0',
+    zipName: 'typst-export-v0.1.1/typst_export.zip',
+    version: '0.1.1',
     name: 'Typst 排版导出',
     description: 'Markdown → Typst 源文件；检测到 Typst CLI 时编译 PDF / SVG / PNG（多页 PNG 打包 ZIP）。',
     category: 'PDF / 排版与字体',
@@ -40,8 +40,8 @@ const PLUGINS = [
     id: 'convert_md',
     crate: 'convert-md',
     bin: 'convert-md.exe',
-    zipName: 'convert-md-v0.1.0/convert_md.zip',
-    version: '0.1.0',
+    zipName: 'convert-md-v0.1.1/convert_md.zip',
+    version: '0.1.1',
     name: '文件转 MD 引擎',
     description: 'Word(.docx) / EPUB / HTML → Markdown 基础转换（标题、粗斜体、列表、表格、超链接）。',
     category: '文件转换',
@@ -53,8 +53,8 @@ const PLUGINS = [
     id: 'shell_integration',
     crate: 'shell-integration',
     bin: 'shell-integration.exe',
-    zipName: 'shell-integration-v0.1.0/shell_integration.zip',
-    version: '0.1.0',
+    zipName: 'shell-integration-v0.1.1/shell_integration.zip',
+    version: '0.1.1',
     name: '右键 Shell 集成',
     description: '在 Windows 资源管理器右键菜单中添加「用 rustmd 打开」（add/remove/status）。',
     category: '系统集成',
@@ -78,6 +78,7 @@ for (const p of PLUGINS) {
     process.exit(1);
   }
 
+  const exeSize = fs.statSync(binPath).size;
   const manifest = {
     id: p.id,
     name: p.name,
@@ -87,9 +88,18 @@ for (const p of PLUGINS) {
     apiVersion: API_VERSION,
     platforms: p.platforms,
     downloadUrl: `https://github.com/likangcai/rustmd/releases/download/plugins/${p.zipName}`,
+    sizeBytes: exeSize,
+    installedSizeBytes: exeSize,
     sha256: '',
     license: p.license,
   };
+  // 自检：PluginManifest（serde）全字段必填，缺失任一字段会导致离线导入解析失败
+  const required = ['id', 'name', 'description', 'category', 'version', 'apiVersion', 'platforms', 'downloadUrl', 'sizeBytes', 'installedSizeBytes', 'sha256', 'license'];
+  const missing = required.filter((k) => manifest[k] === undefined || manifest[k] === null);
+  if (missing.length) {
+    console.error(`manifest.json 缺少必填字段: ${missing.join(', ')}`);
+    process.exit(1);
+  }
   const descriptor = {
     protocolVersion: 2,
     entry: p.bin,
