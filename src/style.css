@@ -221,9 +221,12 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .editor-body { flex: 1; display: flex; min-height: 0; }
 .sidebar-panel {
   width: 232px; flex: none; background: var(--surface); border-right: 1px solid var(--border);
-  display: flex; flex-direction: column; min-height: 0;
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  transition: width .18s ease, opacity .14s ease;
 }
-.sidebar-panel.collapsed { display: none; }
+/* 参考 mdput：目录面板平滑展开/收缩；内容保持固定宽度避免动画中挤压重排 */
+.sidebar-panel.collapsed { width: 0; opacity: 0; border-right-width: 0; }
+.sidebar-panel > .sidebar-head, .sidebar-panel > .sidebar-content { min-width: 232px; }
 .sidebar-head { height: 36px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--border); }
 .sidebar-head .seg { flex: 1; display: flex; gap: 2px; background: var(--surface-2); border-radius: 6px; padding: 2px; }
 .sidebar-head .seg button { flex: 1; height: 24px; border-radius: 4px; font-size: .82em; color: var(--text-muted); }

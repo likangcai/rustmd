@@ -32,6 +32,8 @@
 - 清理 clippy 告警，`cargo clippy --all-targets` 零告警
 
 ### 修复（UI 体验反馈）
+- 借鉴 mdput：状态栏「目录」按钮改为文字按钮并展开/收缩左侧目录面板，面板增加平滑展开/收缩动画（宽度 + 透明度过渡）
+- 修复小屏设备（如 768px 高屏幕）上窗口默认高度 820px 导致状态栏被任务栏遮挡：启动时自动收缩窗口适配屏幕可用区域
 - 修复打开 PDF 报「PDF 渲染失败: getOrInsertComputed is not a function」：pdfjs-dist 新式构建依赖较新 V8 内核的 `Map.prototype.getOrInsertComputed`，改用 legacy 构建（内置 core-js polyfill）并将 worker 改为 `?url` 显式资源引用，兼容旧版 WebView2 运行时
 - Windows 11 下通过 DWM API 强制启用圆角窗口（Windows 10 不支持系统圆角，保持默认）
 - 文件树新增「返回上一级」按钮，支持逐级向上导航
