@@ -5,6 +5,11 @@
 ## [0.9.0] - 2026-12-23
 
 ### 新增
+- **真实插件本体**：新增 `plugins/` 目录，实现三个符合 v2 契约的 sidecar 插件并可发布安装——
+  - `convert_md`：Word(.docx) / EPUB / HTML → Markdown（标题、粗斜体、列表、表格、超链接）；
+  - `typst_export`：Markdown → Typst 源文件，检测到 Typst CLI 时编译 PDF/SVG/PNG（多页 PNG 打包 ZIP，frontmatter 自动剥离）；
+  - `shell_integration`：Windows 资源管理器右键菜单「用 rustmd 打开」（add/remove/status）；
+  - `node plugins/pack.mjs` 打包 zip + 输出 sha256/体积，官方清单哈希校验启用（typst_export / convert_md / shell_integration），cjk_fonts 与 omml_word 待后续版本发布
 - Tauri 2 桌面壳、单实例路径转发、文件关联（含 `text/markdown` MIME）与应用内绑定修复
 - 首页工作台：最近文档（去重/上限 50/缺失灰显）、快捷入口、转换中心、设置
 - 编辑器：CodeMirror 6、阅读/编辑/源码三模式、多标签、目录与 ScrollSpy、文件树单层懒加载

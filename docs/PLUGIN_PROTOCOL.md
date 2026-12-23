@@ -180,3 +180,24 @@ typst_export.zip
 ---
 
 > 当前契约由宿主实现直接定义；后续计划收敛为统一的 `plugin.json` 入口与 JSON 进度协议，以减少新增插件时对宿主代码的改动。欢迎在 Issue 中提出改进建议。
+
+## 5. 插件构建与发布（官方插件）
+
+内置插件本体位于仓库 `plugins/` 目录，均为符合 v2 契约的独立可执行程序：
+
+| 插件 | 能力 | 说明 |
+|---|---|---|
+| `convert-md` | `convert_to_md` | Word(.docx) / EPUB / HTML → Markdown（标题、粗斜体、列表、表格、超链接） |
+| `typst-export` | `export_typst` | Markdown → Typst 源文件；检测到 Typst CLI 时编译 PDF / SVG / PNG（多页 PNG 打包 ZIP） |
+| `shell-integration` | `shell_integration` | Windows 资源管理器右键菜单「用 rustmd 打开」（options.subAction = add/remove/status） |
+
+### 打包与发布步骤
+
+```bash
+node plugins/pack.mjs          # cargo build + 生成 zip + 输出 sha256/体积
+# 产物在 plugins/dist/*.zip
+```
+
+1. 将 `plugins/dist/` 下全部 zip 上传到 GitHub Releases（tag 必须为 `plugins`）；
+2. 按 pack 脚本输出的 sha256 / 体积更新 `src-tauri/src/plugins/manifest.rs` 的 `builtin_catalog`；
+3. 重新构建主程序后，插件管理页即可在线安装（官方清单哈希校验自动启用）。

@@ -352,9 +352,11 @@ mod tests {
 
     #[test]
     fn assoc_ext_normalized_in_config() {
-        let mut cfg = AppConfig::default();
-        cfg.assoc_selected = vec!["md".into(), ".JSON".into()];
-        cfg.assoc_custom = vec!["notes".into()];
+        let mut cfg = AppConfig {
+            assoc_selected: vec!["md".into(), ".JSON".into()],
+            assoc_custom: vec!["notes".into()],
+            ..Default::default()
+        };
         cfg.normalize();
         assert!(cfg.assoc_selected.contains(&".md".to_string()));
         assert!(cfg.assoc_selected.contains(&".json".to_string()));
