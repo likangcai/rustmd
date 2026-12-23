@@ -5,7 +5,7 @@ import { t } from '../i18n';
 import { PdfViewer } from '../preview/pdfViewer';
 import { PreviewRenderer } from '../preview/render';
 import { ScrollSync } from '../sync/scroll';
-import { applyTheme } from '../theme/theme';
+import { applyTheme, isEffectiveDark } from '../theme/theme';
 import { FileTree } from '../tree/FileTree';
 import { TocPanel } from '../toc/TocPanel';
 import type { DocumentTab, TocItem, WorkMode } from '../types';
@@ -507,11 +507,11 @@ export class EditorView {
       }),
       h('button', {
         class: 'status-btn',
-        text: this.host.config.theme === 'dark' ? '☀' : '☾',
+        text: isEffectiveDark(this.host.config.theme) ? '☀' : '☾',
         title: t('switchTheme'),
         onclick: () => {
-          const next = this.host.config.theme === 'dark' ? 'light' : 'dark';
-          this.host.updateConfig({ theme: next });
+          // 按「当前生效主题」取反，跟随系统模式下每次点击都有可见变化
+          this.host.updateConfig({ theme: isEffectiveDark(this.host.config.theme) ? 'light' : 'dark' });
         },
       }),
       h('span', { class: 'status-item zoom-pct', text: `${Math.round(this.host.config.previewZoom * 100)}%` }),
@@ -627,7 +627,7 @@ export class EditorView {
       this.applyZoom(cfg.previewZoom);
       applyTheme(cfg.theme, cfg.uiFontScale);
       const themeBtn = this.statusRight.querySelector<HTMLButtonElement>('button[title="切换主题"], button[title="Switch Theme"]');
-      if (themeBtn) themeBtn.textContent = cfg.theme === 'dark' ? '☀' : '☾';
+      if (themeBtn) themeBtn.textContent = isEffectiveDark(cfg.theme) ? '☀' : '☾';
       this.renderStatus();
     });
     // 缩放滑块拖动中的轻量事件：仅应用缩放，不触发状态栏重建
