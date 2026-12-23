@@ -33,7 +33,7 @@ export function buildToolbar(getCtx: () => InsertContext | null): HTMLElement {
       'H',
       [1, 2, 3, 4, 5, 6].map((n) => ({
         label: `${n} 级标题`,
-        icon: '#'.repeat(n),
+        icon: `H${n}`,
         run: (c: InsertContext) => c.editor.prefixLine(`${'#'.repeat(n)} `),
       })),
       getCtx,
