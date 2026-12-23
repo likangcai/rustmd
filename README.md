@@ -36,7 +36,7 @@ rustmd 以 **纯 `.md` 文件为真相**（Git diff 友好，不采用私有容�
 - **Typst 多格式**（`typst_export` 插件）：Markdown → Typst 源文件；检测到 Typst CLI 时编译 PDF / SVG / PNG（多页打包 ZIP），HTML 为实验性选项
 - **文件转 MD**（`convert_md` 插件）：Word(.docx) / EPUB / HTML 批量转换为 Markdown（标题、粗斜体、列表、表格、超链接）
 
-完整设计见 [DESIGN.md](DESIGN.md)，插件契约见 [docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md)。
+插件契约见 [docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md)；完整技术设计见本地 `docs/archive/DESIGN.md`（归档文档不入版本库）。
 
 ---
 
@@ -91,7 +91,9 @@ git clone https://gitee.com/yingzi_shadow/rustmd.git
 cd rustmd
 npm install
 npm run build                                  # 构建前端（dist/）
-cargo build --release                          # 直接产出可双击运行的 rustmd.exe
+cd src-tauri
+cargo build --release                          # 直接产出可双击运行的 rustmd.exe（在 src-tauri/ 目录执行）
+cd ..
 npm run tauri:build                            # 构建 NSIS/MSI 安装包
 npm run tauri:dev                              # 运行应用（加载 dist/，Rust 改动热重载）
 ```
