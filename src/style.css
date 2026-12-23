@@ -174,10 +174,24 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
 /* Editor view */
 .editor-shell { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.editor-tabs {
-  height: 38px; flex: none; display: flex; align-items: stretch; overflow-x: auto;
+.tabs-wrap {
+  position: relative; flex: none; display: flex; align-items: stretch; min-width: 0;
   background: var(--surface-2); border-bottom: 1px solid var(--border); user-select: none;
 }
+.editor-tabs {
+  height: 38px; flex: 1; min-width: 0; display: flex; align-items: stretch; overflow-x: auto;
+  scrollbar-width: none;
+}
+.editor-tabs::-webkit-scrollbar { display: none; height: 0; }
+.tabs-scroll-btn {
+  display: none; align-items: center; justify-content: center;
+  width: 26px; flex: none; font-size: 15px; color: var(--text-muted);
+  background: var(--surface-2); z-index: 2; cursor: pointer;
+}
+.tabs-scroll-btn.visible { display: flex; }
+.tabs-scroll-btn:hover { color: var(--text); background: var(--surface-hover); }
+.tabs-scroll-btn.left { box-shadow: 2px 0 6px rgba(0, 0, 0, .12); }
+.tabs-scroll-btn.right { box-shadow: -2px 0 6px rgba(0, 0, 0, .12); }
 .doc-tab {
   display: flex; align-items: center; gap: 7px; padding: 0 12px; min-width: 120px; max-width: 240px;
   border-right: 1px solid var(--border); color: var(--text-muted); font-size: .88em;
