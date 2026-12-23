@@ -1,6 +1,7 @@
 import { api, listenEvent } from '../api';
 import { CodeEditor } from '../editor/cm';
 import { buildToolbar } from '../editor/toolbar';
+import type { InsertContext } from '../editor/insertMenu';
 import { t } from '../i18n';
 import { PdfViewer } from '../preview/pdfViewer';
 import { PreviewRenderer } from '../preview/render';
@@ -158,11 +159,24 @@ export class EditorView {
       fileMenu.append(h('option', { value, text: label }));
     }
     actions.append(fileMenu);
-    this.toolbar.append(actions, h('div', { class: 'sep' }), buildToolbar(() => this.editor));
+    this.toolbar.append(actions, h('div', { class: 'sep' }), buildToolbar(() => this.insertCtx()));
     this.toolbar.append(
       h('div', { class: 'spacer' }),
       h('button', { class: 'tool-btn', text: '↻', title: '手动刷新预览', onclick: () => this.refreshPreview() }),
     );
+  }
+
+  /** 插入菜单上下文：编辑器不可用（如 PDF/文件夹视图）时返回 null。 */
+  private insertCtx(): InsertContext | null {
+    const ed = this.editor;
+    const tab = this.host.activeTab;
+    if (!ed || !tab || tab.readOnly) return null;
+    return {
+      editor: ed,
+      toc: tab.toc,
+      insert: (text) => ed.insertText(text),
+      wrap: (prefix, suffix, placeholder) => ed.wrapSelection(prefix, suffix, placeholder),
+    };
   }
 
   private renderSidebarHead() {
@@ -409,6 +423,7 @@ export class EditorView {
       await this.preview.mount(parsed.html, parsed.frontmatter, {
         baseDir,
         showGutter: tab.mode === 'split',
+        toc: tab.toc,
         onJumpToLine: (line) => this.editor?.scrollToLine(line, true),
       });
       this.renderStatus();

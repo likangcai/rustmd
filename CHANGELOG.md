@@ -32,6 +32,10 @@
 - 清理 clippy 告警，`cargo clippy --all-targets` 零告警
 
 ### 修复（UI 体验反馈）
+- 借鉴 mdput 新增完整「插入」菜单体系（编辑/源码模式工具栏）：
+  - 插入 ▾：链接/图片（10 项）、音视频（3 项）、HTML 布局（容器/多列/居中/卡片网格/进度条/环形图 SVG）、数学公式（16 项模板）、Mermaid 图表（16 种）、Emoji 图（13 分类 300+ 字符面板）、特殊字符（3 类拾取面板 + 7 项直插）、目录 TOC（自动目录 [TOC] / 静态目录 / 锚点链接）、标注 Badge（徽章 + 四级提示）
+  - H ▾ 标题（H1–H6）、A ▾ 文本样式（12 项，含高亮/下划线/上下标/居中/文字颜色）、列表 ▾（6 项）、代码块 ▾（18 种语言）、表格 ▾（4 种）
+  - 预览支持 `[TOC]` 占位自动替换为静态目录列表；解析器白名单放行 style/align/video/audio/svg（见 SECURITY.md）
 - 借鉴 mdput：状态栏「目录」按钮改为文字按钮并展开/收缩左侧目录面板，面板增加平滑展开/收缩动画（宽度 + 透明度过渡）
 - 修复小屏设备（如 768px 高屏幕）上窗口默认高度 820px 导致状态栏被任务栏遮挡：启动时自动收缩窗口适配屏幕可用区域
 - 修复打开 PDF 报「PDF 渲染失败: getOrInsertComputed is not a function」：pdfjs-dist 新式构建依赖较新 V8 内核的 `Map.prototype.getOrInsertComputed`，改用 legacy 构建（内置 core-js polyfill）并将 worker 改为 `?url` 显式资源引用，兼容旧版 WebView2 运行时
