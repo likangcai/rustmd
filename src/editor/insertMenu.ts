@@ -10,13 +10,23 @@ export interface InsertContext {
   wrap: (prefix: string, suffix: string, placeholder: string) => void;
 }
 
-interface LeafItem {
+export interface LeafItem {
   label: string;
   icon: string;
+  /** 可选徽标底色（如代码块语言的彩色 monogram 图标）。 */
+  iconBg?: string;
+  /** 徽标文字颜色，默认白色。 */
+  iconColor?: string;
   run: (ctx: InsertContext) => void;
 }
 
-export type { LeafItem };
+/** 图标 span：带 iconBg 时渲染为彩色徽标（借鉴 mdput 的语言图标）。 */
+function iconSpan(item: { icon: string; iconBg?: string; iconColor?: string }): HTMLElement {
+  const style = item.iconBg
+    ? `background:${item.iconBg};color:${item.iconColor ?? '#fff'};border-radius:4px;font-size:.7em;padding:3px 4px;font-weight:700;line-height:1`
+    : undefined;
+  return h('span', { class: 'insert-icon', text: item.icon, style });
+}
 
 /** 可拾取面板（Emoji / 特殊字符）：点击后弹出分类网格，点选字符直接插入。 */
 interface PickerGroup {
@@ -547,7 +557,7 @@ function buildMainMenu(ctx: InsertContext, entries: MenuEntry[]): HTMLElement {
           }),
         );
         const btn = sub.lastElementChild as HTMLElement;
-        btn.prepend(h('span', { class: 'insert-icon', text: item.icon }));
+        btn.prepend(iconSpan(item));
         btn.append(h('span', { class: 'insert-label', text: item.label }));
       }
       row.addEventListener('mouseenter', () => {
@@ -557,12 +567,26 @@ function buildMainMenu(ctx: InsertContext, entries: MenuEntry[]): HTMLElement {
         menu.append(sub);
         const rect = row.getBoundingClientRect();
         const menuRect = menu.getBoundingClientRect();
+        // 显式二级定位：默认贴主菜单右缘飞出，空间不足时向左翻出（避免静态流内嵌重叠）
         sub.style.top = `${rect.top - menuRect.top}px`;
-        // 空间不足时向左展开
         const subW = sub.offsetWidth || 240;
-        if (rect.right + subW > window.innerWidth - 8) {
-          sub.style.left = `${-subW}px`;
+        const spaceRight = window.innerWidth - menuRect.right;
+        if (spaceRight >= subW + 8) {
+          sub.style.left = `${menuRect.width}px`;
+        } else {
+          sub.style.left = `${-subW - 8}px`;
         }
+      });
+      // 鼠标离开主菜单且未进入子菜单时收起子菜单
+      row.addEventListener('mouseleave', () => {
+        window.setTimeout(() => {
+          if (!sub.matches(':hover')) sub.remove();
+        }, 120);
+      });
+      sub.addEventListener('mouseleave', () => {
+        window.setTimeout(() => {
+          if (!row.matches(':hover') && !sub.matches(':hover')) sub.remove();
+        }, 120);
       });
     } else {
       row.addEventListener('click', (e) => {
