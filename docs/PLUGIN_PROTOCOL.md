@@ -194,10 +194,13 @@ typst_export.zip
 ### 打包与发布步骤
 
 ```bash
-node plugins/pack.mjs          # cargo build + 生成 zip + 输出 sha256/体积
+node plugins/pack.mjs          # 清理旧 zip → cargo build → 打包 → 输出新 sha256/体积
 # 产物在 plugins/dist/*.zip
 ```
 
-1. 将 `plugins/dist/` 下全部 zip 上传到 GitHub Releases（tag 必须为 `plugins`）；
-2. 按 pack 脚本输出的 sha256 / 体积更新 `src-tauri/src/plugins/manifest.rs` 的 `builtin_catalog`；
-3. 重新构建主程序后，插件管理页即可在线安装（官方清单哈希校验自动启用）。
+1. **同步官方清单（关键）**：zip 重新生成后因时间戳元数据，SHA256 必然变化——必须按 pack 脚本输出更新 `src-tauri/src/plugins/manifest.rs` 的 `builtin_catalog`（`sha256` 与 `size_bytes`），否则在线安装会被官方哈希校验拒绝；
+2. `cargo test --lib` 验证后提交；
+3. 将 `plugins/dist/` 下全部 zip 上传覆盖 GitHub Releases（tag 必须为 `plugins`）：网页删除旧资产重传，或 `gh release upload plugins "plugins/dist/*.zip" --clobber`；
+4. 重新构建主程序后，插件管理页即可在线安装（官方清单哈希校验自动启用）。
+
+**重新打包前清理**：`plugins/dist/` 由 pack 脚本自动重建；如需彻底清理 Rust 构建缓存，在各插件目录执行 `cargo clean`（代价为下次全量重编）。主程序安装包（NSIS/MSI）位于 `src-tauri/target/release/bundle/`，删除该目录即可清除安装包历史。
