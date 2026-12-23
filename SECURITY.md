@@ -28,6 +28,7 @@ rustmd 由 影子（Yingzi）维护，定位为纯本地、无广告的 Markdown
 3. **路径安全**：所有入口路径统一规范化（`io/path.rs`），处理 Windows 长路径 `\\?\`、UNC 与特殊字符，防止路径穿越与特殊路径崩溃。
 4. **编码保真**：写回保持原编码与原换行符，避免编码异常与整文件污染。
 5. **插件安全**：仅 HTTPS 下载；SHA256 完整性校验（离线导入同样校验，清单预留 `signature` 字段待签名公钥体系落地后启用）；原子安装到独立目录；不兼容 `api_version` / `protocolVersion` 禁止运行；sidecar 隔离并限制超时与并发；不静默下载。
+6. **HTML 白名单**：Markdown 内嵌 HTML 经 ammonia 清洗（禁 `script`/`iframe`/`object`/`embed`/`form`，`link_rel` 强制 noopener）；为支持插入菜单的布局模板放行了 `style`/`align`/`width`/`height`/`controls` 与 `video`/`audio`/`svg` 子集——CSS 注入风险有限（无脚本执行面），如需更严格可在设置中关闭对应插入项。
 6. **最小权限**：Tauri 2 `capabilities` 仅授予必要权限；外部链接仅允许 `http(s)` 与 `mailto:`。
 
 ## 插件与第三方依赖

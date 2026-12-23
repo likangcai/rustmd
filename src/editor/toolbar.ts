@@ -1,36 +1,128 @@
 import { h } from '../ui';
-import type { CodeEditor } from './cm';
+import { buildInsertButton, buildDropdownButton, type InsertContext, type LeafItem } from './insertMenu';
 
-interface Tool {
-  label: string;
-  title: string;
-  run: (editor: CodeEditor) => void;
-  sep?: boolean;
-}
+const CODE_LANGS: { label: string; icon: string; lang: string | null }[] = [
+  { label: '通用代码块', icon: '</>', lang: null },
+  { label: 'JavaScript', icon: 'JS', lang: 'javascript' },
+  { label: 'TypeScript', icon: 'TS', lang: 'typescript' },
+  { label: 'Python', icon: '🐍', lang: 'python' },
+  { label: 'SQL', icon: '🗄', lang: 'sql' },
+  { label: 'Shell / Bash', icon: '❯', lang: 'bash' },
+  { label: '终端', icon: '🖥', lang: 'console' },
+  { label: 'CSS', icon: '🎨', lang: 'css' },
+  { label: 'HTML', icon: '🌐', lang: 'html' },
+  { label: 'JSON', icon: 'JSON', lang: 'json' },
+  { label: 'YAML', icon: 'YML', lang: 'yaml' },
+  { label: 'XML', icon: 'XML', lang: 'xml' },
+  { label: 'Rust', icon: '⚙', lang: 'rust' },
+  { label: 'Go', icon: '🦦', lang: 'go' },
+  { label: 'C / C++', icon: 'C++', lang: 'cpp' },
+  { label: 'C#', icon: 'C#', lang: 'csharp' },
+  { label: 'Java', icon: '☕', lang: 'java' },
+  { label: 'PHP', icon: 'PHP', lang: 'php' },
+];
 
-export function buildToolbar(editor: () => CodeEditor | null): HTMLElement {
-  const tools: Tool[] = [
-    { label: 'H1', title: '一级标题', run: (e) => e.prefixLine('# ') },
-    { label: 'H2', title: '二级标题', run: (e) => e.prefixLine('## ') },
-    { label: 'H3', title: '三级标题', run: (e) => e.prefixLine('### ') },
-    { label: 'B', title: '加粗', run: (e) => e.wrapSelection('**', '**', '加粗文本'), sep: true },
-    { label: 'I', title: '斜体', run: (e) => e.wrapSelection('*', '*', '斜体文本') },
-    { label: 'S', title: '删除线', run: (e) => e.wrapSelection('~~', '~~', '删除线') },
-    { label: '`', title: '行内代码', run: (e) => e.wrapSelection('`', '`', 'code') },
-    { label: '列表', title: '无序列表', run: (e) => e.prefixLine('- '), sep: true },
-    { label: '有序', title: '有序列表', run: (e) => e.prefixLine('1. ') },
-    { label: '引用', title: '引用', run: (e) => e.prefixLine('> ') },
-    { label: '代码', title: '代码块', run: (e) => e.wrapSelection('```\n', '\n```', '代码') },
-    { label: '表格', title: '插入表格', run: (e) => e.insertText('\n| 列一 | 列二 |\n|---|---|\n| 内容 | 内容 |\n') },
-    { label: '分割线', title: '分割线', run: (e) => e.insertText('\n---\n') },
-    { label: '链接', title: '链接', run: (e) => e.wrapSelection('[', '](https://)', '链接文字'), sep: true },
-    { label: '图片', title: '图片', run: (e) => e.wrapSelection('![', '](image.png)', '图片描述') },
-    { label: '公式', title: '行内公式', run: (e) => e.wrapSelection('$', '$', 'x^2') },
-    { label: '块公式', title: '块公式', run: (e) => e.wrapSelection('\n$$\n', '\n$$\n', 'E = mc^2') },
-    { label: 'Mermaid', title: 'Mermaid 图表', run: (e) => e.insertText('\n```mermaid\nflowchart LR\n  A --> B\n```\n') },
-  ];
+export function buildToolbar(getCtx: () => InsertContext | null): HTMLElement {
   const bar = h('div', { class: 'toolbar' });
-  for (const tool of tools) {
+
+  bar.append(buildInsertButton(getCtx));
+
+  // —— 标题 ——
+  bar.append(
+    buildDropdownButton(
+      'H',
+      [1, 2, 3, 4, 5, 6].map((n) => ({
+        label: `${n} 级标题`,
+        icon: '#'.repeat(n),
+        run: (c: InsertContext) => c.editor.prefixLine(`${'#'.repeat(n)} `),
+      })),
+      getCtx,
+      '标题',
+    ),
+  );
+
+  // —— 文本样式 ——
+  const styleItems: LeafItem[] = [
+    { label: '加粗', icon: 'B', run: (c) => c.wrap('**', '**', '加粗文本') },
+    { label: '斜体', icon: 'I', run: (c) => c.wrap('*', '*', '斜体文本') },
+    { label: '粗斜体', icon: 'B I', run: (c) => c.wrap('***', '***', '粗斜体文本') },
+    { label: '删除线', icon: 'S', run: (c) => c.wrap('~~', '~~', '删除线') },
+    { label: '行内代码', icon: '</>', run: (c) => c.wrap('`', '`', 'code') },
+    { label: '高亮', icon: '🖍', run: (c) => c.wrap('<mark>', '</mark>', '高亮文本') },
+    { label: '标记', icon: '🖍', run: (c) => c.wrap('<mark>', '</mark>', '标记文本') },
+    { label: '下划线', icon: 'U', run: (c) => c.wrap('<u>', '</u>', '下划线文本') },
+    { label: '上标', icon: 'x²', run: (c) => c.wrap('<sup>', '</sup>', '2') },
+    { label: '下标', icon: 'x₂', run: (c) => c.wrap('<sub>', '</sub>', '2') },
+    { label: '居中文本', icon: '≡', run: (c) => c.wrap('<div align="center">\n\n', '\n\n</div>', '居中文本') },
+    { label: '文字颜色', icon: '🎨', run: (c) => c.wrap('<span style="color:#e74c3c">', '</span>', '彩色文字') },
+  ];
+  bar.append(buildDropdownButton('A', styleItems, getCtx, '文本样式'));
+
+  bar.append(h('div', { class: 'sep' }));
+
+  // —— 列表 ——
+  const listItems: LeafItem[] = [
+    { label: '无序列表', icon: '≡', run: (c) => c.editor.prefixLine('- ') },
+    { label: '有序列表', icon: '1.', run: (c) => c.editor.prefixLine('1. ') },
+    { label: '任务列表', icon: '☑', run: (c) => c.editor.prefixLine('- [ ] ') },
+    {
+      label: '定义列表',
+      icon: '📖',
+      run: (c) => c.insert('\n<dl>\n<dt>术语</dt>\n<dd>定义内容</dd>\n</dl>\n'),
+    },
+    { label: '列表项内代码', icon: '</>', run: (c) => c.insert('- 列表项 `代码`') },
+    { label: '列表内引用', icon: '❝', run: (c) => c.insert('- 列表项\n\n  > 引用内容') },
+  ];
+  bar.append(buildDropdownButton('列表', listItems, getCtx));
+
+  // —— 代码块 ——
+  const codeItems: LeafItem[] = CODE_LANGS.map(({ label, lang }) => ({
+    label,
+    icon: '</>',
+    run: (c: InsertContext) =>
+      c.wrap(`\n\`\`\`${lang ?? ''}\n`, '\n```\n', '代码'),
+  }));
+  bar.append(buildDropdownButton('代码块', codeItems, getCtx));
+
+  // —— 表格 ——
+  const tableItems: LeafItem[] = [
+    { label: '基本表格', icon: '⊞', run: (c) => c.insert('\n| 列一 | 列二 |\n|---|---|\n| 内容 | 内容 |\n') },
+    {
+      label: '对齐表格',
+      icon: '⇹',
+      run: (c) => c.insert('\n| 左对齐 | 居中 | 右对齐 |\n|:---|:---:|---:|\n| 内容 | 内容 | 内容 |\n'),
+    },
+    {
+      label: '带标题表格',
+      icon: '📋',
+      run: (c) =>
+        c.insert(
+          '\n<table>\n<caption>表格标题</caption>\n<tr><th>列一</th><th>列二</th></tr>\n<tr><td>内容</td><td>内容</td></tr>\n</table>\n',
+        ),
+    },
+    {
+      label: '单元格换行',
+      icon: '↵',
+      run: (c) => c.insert('\n| 列一 | 列二 |\n|---|---|\n| 第一行<br>第二行 | 内容 |\n'),
+    },
+  ];
+  bar.append(buildDropdownButton('表格', tableItems, getCtx));
+
+  bar.append(h('div', { class: 'sep' }));
+
+  const simple: Tool[] = [
+    { label: '引用', title: '引用', run: (c) => c.editor.prefixLine('> ') },
+    { label: '缩进', title: '缩进 2 汉字', run: (c) => c.editor.prefixLine('　　'), sep: true },
+    { label: '链接', title: '链接', run: (c) => c.wrap('[', '](https://)', '链接文字'), sep: true },
+    { label: '图片', title: '图片', run: (c) => c.wrap('![', '](image.png)', '图片描述') },
+    { label: '公式', title: '行内公式', run: (c) => c.wrap('$', '$', 'x^2') },
+    {
+      label: 'Mermaid',
+      title: 'Mermaid 图表',
+      run: (c) => c.insert('\n```mermaid\nflowchart LR\n  A --> B\n```\n'),
+    },
+  ];
+  for (const tool of simple) {
     if (tool.sep) bar.append(h('div', { class: 'sep' }));
     bar.append(
       h('button', {
@@ -38,11 +130,18 @@ export function buildToolbar(editor: () => CodeEditor | null): HTMLElement {
         title: tool.title,
         text: tool.label,
         onclick: () => {
-          const ed = editor();
-          if (ed) tool.run(ed);
+          const ctx = getCtx();
+          if (ctx) tool.run(ctx);
         },
       }),
     );
   }
   return bar;
+}
+
+interface Tool {
+  label: string;
+  title: string;
+  run: (ctx: InsertContext) => void;
+  sep?: boolean;
 }

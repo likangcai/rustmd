@@ -75,7 +75,7 @@ fn extract_frontmatter(src: &str) -> (Vec<FrontmatterEntry>, &str, usize) {
 
 fn sanitize_html(raw: &str) -> String {
     ammonia::Builder::new()
-        .add_tags(["input", "del", "ins", "sup", "sub", "mark"])
+        .add_tags(["input", "del", "ins", "sup", "sub", "mark", "u", "video", "audio", "svg", "circle", "text", "caption"])
         .add_tag_attributes("input", ["type", "checked", "disabled"])
         .add_tag_attributes("code", ["class"])
         .add_tag_attributes("pre", ["class"])
@@ -83,7 +83,13 @@ fn sanitize_html(raw: &str) -> String {
         .add_tag_attributes("th", ["align"])
         .add_tag_attributes("td", ["align"])
         .add_tag_attributes("a", ["id", "target"])
-        .add_generic_attributes(["id", "data-source-line", "data-end-line"])
+        // 插入菜单 HTML 布局 / 音视频 / SVG 模板所需属性（见 docs/SECURITY.md）
+        .add_generic_attributes(["id", "data-source-line", "data-end-line", "style", "align", "width", "height", "controls"])
+        .add_tag_attributes("svg", ["viewbox", "viewBox"])
+        .add_tag_attributes("circle", ["cx", "cy", "r", "fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap"])
+        .add_tag_attributes("text", ["x", "y", "text-anchor", "font-size"])
+        .add_tag_attributes("video", ["src", "controls"])
+        .add_tag_attributes("audio", ["src", "controls"])
         .link_rel(Some("noopener noreferrer"))
         .clean(raw)
         .to_string()
@@ -297,6 +303,21 @@ mod tests {
         let doc = parse_markdown("# Hi\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))\n");
         assert!(!doc.html.contains("<script"));
         assert!(!doc.html.contains("javascript:"));
+    }
+
+    #[test]
+    fn keeps_layout_template_html_and_strips_dangerous() {
+        let doc = parse_markdown(
+            "<div align=\"center\" style=\"color:#e74c3c\">居中</div>\n\n<video src=\"a.mp4\" controls></video>\n\n<svg viewBox=\"0 0 36 36\"><circle cx=\"18\" cy=\"18\" r=\"15\"></circle></svg>\n\n<mark>高亮</mark><u>下划线</u>\n\n<iframe src=\"https://evil\"></iframe>\n",
+        );
+        assert!(doc.html.contains(r#"align="center""#), "align 应保留");
+        assert!(doc.html.contains("style"), "style 应保留");
+        assert!(doc.html.contains("<video"), "video 应保留");
+        assert!(doc.html.contains("viewbox") || doc.html.contains("viewBox"), "viewBox 应保留");
+        assert!(doc.html.contains("<mark>"), "mark 应保留");
+        assert!(doc.html.contains("<u>"), "u 应保留");
+        assert!(!doc.html.contains("iframe"), "iframe 必须被剥离");
+        assert!(!doc.html.contains("<script"), "script 必须被剥离");
     }
 
     #[test]

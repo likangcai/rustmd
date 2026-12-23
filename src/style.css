@@ -417,3 +417,49 @@ kbd { font-family: var(--font-mono); font-size: .82em; padding: 2px 7px; border:
   .preview-doc { max-width: none !important; padding: 0 !important; font-size: 11pt !important; zoom: 1 !important; }
   @page { size: A4; margin: 18mm 16mm; }
 }
+
+/* ==================== 插入菜单 / 下拉菜单 ==================== */
+.insert-menu, .insert-submenu {
+  position: absolute; z-index: 1100; min-width: 200px; max-height: 420px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .22); padding: 6px; user-select: none;
+}
+.insert-row, .insert-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  padding: 8px 12px; border-radius: 6px; font-size: .88em; color: var(--text); white-space: nowrap;
+}
+.insert-row:hover, .insert-item:hover { background: var(--surface-hover); }
+.insert-icon { width: 22px; flex: none; text-align: center; opacity: .8; }
+.insert-label { flex: 1; }
+.insert-arrow { color: var(--text-faint); flex: none; }
+.insert-submenu { max-height: 380px; }
+
+/* Emoji / 特殊字符拾取面板 */
+.insert-picker {
+  position: absolute; z-index: 1100; width: 380px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .22); padding: 10px; user-select: none;
+}
+.picker-title { font-size: .85em; font-weight: 600; color: var(--text-muted); margin-bottom: 8px; }
+.picker-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.picker-chip {
+  padding: 3px 8px; border-radius: 12px; font-size: .78em; color: var(--text-muted);
+  background: var(--surface-2);
+}
+.picker-chip.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.picker-grid {
+  display: grid; grid-template-columns: repeat(10, 1fr); gap: 2px;
+  max-height: 240px; overflow-y: auto; overscroll-behavior: contain;
+}
+.picker-cell { font-size: 18px; line-height: 1; padding: 4px 0; border-radius: 4px; }
+.picker-cell:hover { background: var(--accent-soft); }
+
+/* 预览中的 [TOC] 静态目录块 */
+.md-toc-block {
+  border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px;
+  background: var(--surface-2); margin: 0 0 1em;
+}
+.md-toc-list { margin: 0; padding-left: 20px; }
+.md-toc-list ul { margin: 2px 0; padding-left: 20px; }
+.md-toc-list a { color: var(--accent); text-decoration: none; }
+.md-toc-list a:hover { text-decoration: underline; }
