@@ -1,5 +1,25 @@
 //! 平台窗口外观：Windows 11 下通过 DWM 强制启用圆角窗口。
 //! Windows 10 不支持 DWM 圆角（API 调用失败被忽略），保持系统默认直角。
+//! 同时在小屏设备上收缩窗口，避免状态栏被任务栏遮挡。
+
+use tauri::{LogicalSize, WebviewWindow};
+
+/// 窗口默认尺寸超出屏幕可用区域（如 820px 高度配 768px 屏幕）时自动收缩，
+/// 预留任务栏与窗口阴影空间，保证状态栏始终可见。
+pub fn fit_window_to_screen(window: &WebviewWindow) {
+    let Ok(Some(monitor)) = window.current_monitor() else { return };
+    let Ok(size) = window.outer_size() else { return };
+    let max_h = monitor.size().height.saturating_sub(56);
+    let max_w = monitor.size().width.saturating_sub(24);
+    if size.height <= max_h && size.width <= max_w {
+        return;
+    }
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let _ = window.set_size(LogicalSize::new(
+        (size.width.min(max_w) as f64 / scale).round(),
+        (size.height.min(max_h) as f64 / scale).round(),
+    ));
+}
 
 #[cfg(windows)]
 pub fn apply_rounded_corners(window: &tauri::WebviewWindow) {

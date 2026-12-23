@@ -497,9 +497,10 @@ export class EditorView {
       h('div', { class: 'sep' }),
       h('button', {
         class: `status-btn ${this.sidebarVisible ? 'active' : ''}`,
-        text: '☰',
+        text: t('toc'),
         title: t('toc'),
         onclick: () => {
+          // 参考 mdput：状态栏「目录」按钮展开/收缩左侧目录面板
           this.sidebarVisible = !this.sidebarVisible;
           this.sidebar.classList.toggle('collapsed', !this.sidebarVisible);
           this.renderStatus();
