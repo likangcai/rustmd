@@ -64,7 +64,7 @@ class App implements AppHost {
 
   constructor() {
     this.topbar = this.buildTopbar();
-    this.viewHost = h('div', { style: 'flex:1;display:flex;min-height:0' });
+    this.viewHost = h('div', { style: 'flex:1;display:flex;min-height:0;min-width:0' });
     const root = document.getElementById('app')!;
     root.append(this.topbar, this.viewHost);
 
