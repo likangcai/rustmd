@@ -104,6 +104,13 @@ export class EditorView {
       onpointerdown: () => { this.sliderDragging = true; },
       onpointerup: () => { this.sliderDragging = false; },
     }) as HTMLInputElement;
+    // 兜底：指针在滑块外释放时恢复状态栏刷新
+    window.addEventListener('pointerup', () => {
+      if (this.sliderDragging) {
+        this.sliderDragging = false;
+        this.renderStatus();
+      }
+    });
 
     const statusbar = h(
       'div',

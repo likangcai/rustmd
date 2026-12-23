@@ -7,18 +7,25 @@ use tauri::{LogicalSize, WebviewWindow};
 /// 窗口默认尺寸超出屏幕可用区域（如 820px 高度配 768px 屏幕）时自动收缩，
 /// 预留任务栏与窗口阴影空间，保证状态栏始终可见。
 pub fn fit_window_to_screen(window: &WebviewWindow) {
-    let Ok(Some(monitor)) = window.current_monitor() else { return };
+    // 启动早期 current_monitor 可能为 None，回退主显示器
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else { return };
     let Ok(size) = window.outer_size() else { return };
-    let max_h = monitor.size().height.saturating_sub(56);
-    let max_w = monitor.size().width.saturating_sub(24);
+    let scale = window.scale_factor().unwrap_or(1.0);
+    // 物理像素预算：任务栏 + 窗口阴影/边框余量
+    let max_h = monitor.size().height.saturating_sub(96);
+    let max_w = monitor.size().width.saturating_sub(32);
     if size.height <= max_h && size.width <= max_w {
         return;
     }
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let _ = window.set_size(LogicalSize::new(
-        (size.width.min(max_w) as f64 / scale).round(),
-        (size.height.min(max_h) as f64 / scale).round(),
-    ));
+    let logical_w = (size.width.min(max_w) as f64 / scale).floor().max(480.0);
+    let logical_h = (size.height.min(max_h) as f64 / scale).floor().max(400.0);
+    let _ = window.set_size(LogicalSize::new(logical_w, logical_h));
+    let _ = window.center();
 }
 
 #[cfg(windows)]

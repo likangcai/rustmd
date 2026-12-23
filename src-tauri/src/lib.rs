@@ -37,6 +37,14 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("main") {
                 platform::window::apply_rounded_corners(&win);
                 platform::window::fit_window_to_screen(&win);
+                // 拖动到其他显示器或 DPI 变化时重新适配屏幕
+                let win_for_events = win.clone();
+                win.on_window_event(move |event| {
+                    // 窗口移动（含跨显示器/DPI 变化）时重新适配屏幕
+                    if matches!(event, tauri::WindowEvent::Moved(_)) {
+                        platform::window::fit_window_to_screen(&win_for_events);
+                    }
+                });
             }
             app.manage(state);
             Ok(())
