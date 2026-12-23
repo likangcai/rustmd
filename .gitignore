@@ -48,3 +48,8 @@ docs/archive/
 plugins/*/target/
 # 插件打包产物（上传到 GitHub Releases 的 plugins 标签）
 plugins/dist/
+
+# 本地工作文档，不纳入版本控制/不推送远程
+Markdown 语法样例大全.md
+docs/Markdown 语法样例大全.md
+rustmd-syntax-sample.md
