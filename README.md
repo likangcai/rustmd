@@ -20,11 +20,12 @@ rustmd 以 **纯 `.md` 文件为真相**（Git diff 友好，不采用私有容�
 ## 特性
 
 ### 编辑与预览
-- 双击 `.md` / `.markdown` 快速打开，无白屏，支持应用内一键修复文件关联
-- 阅读模式 / 编辑模式（左右分栏） / 源码模式，按标签独立记忆
+- 文件关联覆盖 44 种扩展名（文本/Markdown、数据与配置、网页与脚本、编程语言 + 自定义后缀），支持应用内配置与双击打开
+- 阅读模式 / 编辑模式（左右分栏） / 源码模式，按标签独立记忆；非 Markdown 文件按扩展名语法高亮，`.html` 默认网页渲染预览
+- 完整的「插入」菜单：链接/图片、音视频、HTML 布局、数学公式、16 种 Mermaid 图表、Emoji 与特殊字符拾取面板、目录 TOC、标注 Badge；文本样式/列表/代码块/表格下拉
 - 编辑 ↔ 预览 **按源码行号锚定** 的双向定点跳转，不漂移
 - 目录大纲与 ScrollSpy、多标签页（同路径复用、脏检查）、预览行号边距点击反跳
-- `.txt` 纯文本模式、`.pdf` 只读预览（PDF.js 懒加载）、文件夹单层懒加载文件树
+- `.pdf` 只读预览（PDF.js legacy 构建兼容旧 WebView2）、文件夹单层懒加载文件树、状态栏「目录」一键展开/收缩
 - 编码探测（`chardetng` + `encoding_rs`），写回保持原编码与原换行，避免整文件 diff 爆炸
 - UTF-8 / GBK / GB18030、CRLF / LF、Windows 长路径与 UNC 安全处理
 - 设置热更新无需重启；三态主题、界面字体五档、预览刷新策略与停笔延迟、大文档自动降级
@@ -32,8 +33,8 @@ rustmd 以 **纯 `.md` 文件为真相**（Git diff 友好，不采用私有容�
 ### 导出与转换
 - **主包内置**：自包含 HTML（图片内联 data URI）、基础 Word（轻量 OOXML）、WebView2 打印 PDF（打印强制浅色）
 - **懒加载增强**：KaTeX 公式、Mermaid 图表、Emoji 短码、YAML frontmatter 键值表
-- **Typst 多格式**（`typst_export` 插件）：PDF / SVG / PNG 稳定开放，多页按 Typst 规则打包 ZIP；HTML 为实验性高级选项
-- **文件转 MD**（`convert_md` 插件）：Word/Excel/PPT/RTF/EPUB/CSV/ODT/HTML/PDF 等批量转换，失败隔离、支持重试
+- **Typst 多格式**（`typst_export` 插件）：Markdown → Typst 源文件；检测到 Typst CLI 时编译 PDF / SVG / PNG（多页打包 ZIP），HTML 为实验性选项
+- **文件转 MD**（`convert_md` 插件）：Word(.docx) / EPUB / HTML 批量转换为 Markdown（标题、粗斜体、列表、表格、超链接）
 
 完整设计见 [DESIGN.md](DESIGN.md)，插件契约见 [docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md)。
 
@@ -44,11 +45,11 @@ rustmd 以 **纯 `.md` 文件为真相**（Git diff 友好，不采用私有容�
 | 层级 | 能力 | 说明 |
 |---|---|---|
 | 主包内置 | 编辑/预览/双向定位/目录/多标签、TXT/PDF 只读、文件夹树、工作台、自包含 HTML、基础 Word、WebView2 PDF、KaTeX/Mermaid/Emoji 懒加载 | 安装即用，Windows 主包目标 5–12 MB |
-| `typst_export` | PDF / SVG / PNG 稳定，HTML 实验性 | Typst 统一插件，与 `cjk_fonts` 联动解决中文 PDF |
-| `cjk_fonts` | Noto CJK 子集字体 | Linux 中文 PDF 方块修复 |
-| `omml_word` | 原生可编辑 OMML 公式 | 封装 `tex2word-math` |
-| `convert_md` | 文件转 MD 批量队列 | 可扩展笔记格式导入适配器 |
-| `shell_integration` | 右键菜单集成 | 后置可选 |
+| `typst_export` | PDF / SVG / PNG 稳定，HTML 实验性 | **已发布**：Typst 统一插件，检测到 Typst CLI 时编译；与 `cjk_fonts` 联动解决中文 PDF |
+| `convert_md` | 文件转 MD 批量队列 | **已发布**：docx / EPUB / HTML → Markdown |
+| `shell_integration` | 右键菜单集成 | **已发布**：资源管理器「用 rustmd 打开」 |
+| `cjk_fonts` | Noto CJK 子集字体 | 待发布（Linux 中文 PDF 方块修复） |
+| `omml_word` | 原生可编辑 OMML 公式 | 待发布（封装 `tex2word-math`） |
 
 > **不静默下载大体积插件**：设置页「插件管理」是显式主入口；场景内首次触发仅弹「安装并继续 / 仅打开插件管理 / 取消」提示。
 
@@ -148,7 +149,10 @@ rustmd/
 │   ├── settings/              # 通用、插件管理、快捷键、关于
 │   ├── tree/ · toc/ · theme/
 │   └── style.css
-├── docs/PLUGIN_PROTOCOL.md    # 插件 sidecar 契约
+├── plugins/                   # 官方插件本体（convert-md / typst-export / shell-integration + pack.mjs）
+├── src/assets/                # 内置语法样例文档
+├── docs/PLUGIN_PROTOCOL.md    # 插件 sidecar 契约与构建发布
+├── docs/VERSIONING.md         # X.Y.Z 版本号规则
 ├── index.html · package.json · vite.config.ts · tsconfig.json
 ├── DESIGN.md · CHANGELOG.md · CONTRIBUTING.md · SECURITY.md
 └── LICENSE · README.md
@@ -160,7 +164,7 @@ rustmd/
 
 1. **阶段 1 · 轻量主包 MVP**：已完成（Tauri 壳、视图状态机、双向定位、编码与路径安全、基础导出）
 2. **阶段 2 · 体验完善**：已完成（工具栏、行号边距、ScrollSpy、懒加载、设置热更新、插件管理框架）
-3. **阶段 3 · 可选增强插件**：接口与 `typst_export` 引擎已就绪，插件实体按需发布
+3. **阶段 3 · 可选增强插件**：`typst_export` / `convert_md` / `shell_integration` 三个插件本体已实现并可发布，`cjk_fonts` / `omml_word` 待后续
 4. **阶段 4 · 跨平台打磨**：macOS `.dmg` / `Opened` 联调、Linux deb/rpm、i18n 完善、检查更新
 
 详见 [DESIGN.md](DESIGN.md) 第 11 节。

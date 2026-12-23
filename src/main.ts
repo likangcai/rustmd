@@ -97,7 +97,7 @@ class App implements AppHost {
     }
     nav.append(
       h('div', { class: 'spacer' }),
-      h('span', { class: 'badge', text: 'v0.9.0' }),
+      h('span', { class: 'badge', text: `v${__APP_VERSION__}` }),
       h('button', {
         class: 'btn icon ghost theme-toggle',
         text: '☾',

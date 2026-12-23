@@ -6,8 +6,8 @@
 
 ### 新增
 - **HTML 文件网页预览**：.html/.htm 文件打开默认显示渲染后的网页效果（沙箱 iframe，脚本在隔离 origin 中执行），状态栏「网页预览/源码模式」可切换
-- 设置页内容自适应居中
-- 修复首页在窄窗口下横向溢出被裁切：#app / viewHost / .home-shell 补 min-width:0 防止 flex 子项被 nowrap 表格撑破，最近文档表格改为 table-layout:fixed 固定列宽（长路径省略号）（关于我们等区块原为固定 720px 左对齐，右侧留白）
+- 设置页内容自适应居中（关于我们等区块原为固定 720px 左对齐，右侧留白）
+- 修复首页在窄窗口下横向溢出被裁切：#app / viewHost / .home-shell 补 min-width:0 防止 flex 子项被 nowrap 表格撑破，最近文档表格改为 table-layout:fixed 固定列宽（长路径省略号）
 - **真实插件本体**：新增 `plugins/` 目录，实现三个符合 v2 契约的 sidecar 插件并可发布安装——
   - `convert_md`：Word(.docx) / EPUB / HTML → Markdown（标题、粗斜体、列表、表格、超链接）；
   - `typst_export`：Markdown → Typst 源文件，检测到 Typst CLI 时编译 PDF/SVG/PNG（多页 PNG 打包 ZIP，frontmatter 自动剥离）；
@@ -47,7 +47,7 @@
 - 修复插入菜单二/三级子菜单内嵌重叠：子菜单改为显式定位（默认贴主菜单右缘飞出，视口右侧空间不足时向左翻出），并补充悬停离开的延迟收起
 - 代码块菜单图标升级为彩色语言徽标（JS/TS/PY/CSS/HTML/JSON/YAML/XML/GO/C++/C#/php，借鉴 mdput 的 monogram 图标），LeafItem 支持可选 iconBg/iconColor
 - 修复窗口超出屏幕导致底部状态栏（行数/模式按钮/目录/主题/缩放）与右侧内容被截断：
-  屏幕适配改为「当前显示器 → 主显示器」回退策略并加大任务栏余量，窗口移动/跨屏/DPI 变化时自动重新适配并居中；最小尺寸下调为 720×520
+  屏幕适配改为「当前显示器 → 主显示器」回退策略并加大任务栏余量，启动时自动适配；最小尺寸下调为 720×520
 - H ▾ 标题菜单图标改为 H1–H6，修复 ##### 与文字挤在一起
 - 修复缩放滑块拖动后状态栏不再刷新的问题（增加全局 pointerup 兜底）
 - 借鉴 mdput 完善首页：左侧文案与按钮居中显示；最近文档列表超出可视高度时支持上下滚动
@@ -80,6 +80,6 @@
 - 已知权衡：`tauri dev` 不再使用 Vite HMR，改为加载 `dist/`（`beforeDevCommand` 已改为先执行 `npm run build`）；前端纯样式迭代可临时运行 `npm run dev` 在浏览器中查看
 
 ### 说明
-- 插件官方下载源与安装包发布渠道待配置；当前可通过插件管理页导入离线包，或从源码构建。
+- `typst_export` / `convert_md` / `shell_integration` 三款插件本体已实现（`node plugins/pack.mjs` 打包），将 `plugins/dist/*.zip` 上传至 GitHub Releases 的 `plugins` 标签后即可在线安装（官方清单已写入 SHA256 校验）；`cjk_fonts` / `omml_word` 待后续发布，当前亦可通过插件管理页导入离线包。
 
 [0.9.0]: https://github.com/likangcai/rustmd/releases/tag/v0.9.0

@@ -11,7 +11,7 @@ export class About {
       h('p', { class: 'page-desc', text: t('aboutDesc') }),
       h('div', { class: 'setting-row' },
         h('div', { class: 'label', text: t('version') }),
-        h('span', { class: 'badge accent', text: '0.9.0' }),
+        h('span', { class: 'badge accent', text: __APP_VERSION__ }),
       ),
       h('div', { class: 'setting-row' },
         h('div', { class: 'label', text: '技术底座' }),
