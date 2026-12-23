@@ -29,6 +29,7 @@ export class EditorView {
   private statusLeft: HTMLElement;
   private statusRight: HTMLElement;
   private zoomSlider: HTMLInputElement;
+  private sliderDragging = false;
 
   private editor: CodeEditor | null = null;
   private preview: PreviewRenderer;
@@ -71,10 +72,18 @@ export class EditorView {
       value: String(this.host.config.previewZoom),
       title: '预览缩放',
       oninput: (e: Event) => {
+        // 拖动过程中仅本地应用，避免每次 input 都触发 IPC 与全局事件风暴
         const val = Number((e.target as HTMLInputElement).value);
         this.applyZoom(val);
-        this.host.updateConfig({ previewZoom: val });
+        window.dispatchEvent(new CustomEvent('rustmd:preview-zoom', { detail: val }));
       },
+      onchange: (e: Event) => {
+        const val = Number((e.target as HTMLInputElement).value);
+        this.sliderDragging = false;
+        void this.host.updateConfig({ previewZoom: val });
+      },
+      onpointerdown: () => { this.sliderDragging = true; },
+      onpointerup: () => { this.sliderDragging = false; },
     }) as HTMLInputElement;
 
     const statusbar = h(
@@ -287,8 +296,12 @@ export class EditorView {
   }
 
   private applyZoom(zoom: number) {
-    this.previewDoc.style.setProperty('--preview-zoom', String(zoom));
+    // 使用 CSS zoom 整体缩放预览（Chromium 布局式缩放），
+    // 避免 font-size 缩放导致 Mermaid SVG / KaTeX 固定宽度元素溢出错位
+    this.previewDoc.style.setProperty('zoom', String(zoom));
     this.zoomSlider.value = String(zoom);
+    const pct = this.statusRight.querySelector<HTMLElement>('.zoom-pct');
+    if (pct) pct.textContent = `${Math.round(zoom * 100)}%`;
   }
 
   private onEditorChange(content: string) {
@@ -382,6 +395,8 @@ export class EditorView {
 
   private renderStatus() {
     const tab = this.host.activeTab;
+    // 拖动缩放滑块期间跳过重建，避免打断拖动与渲染抖动
+    if (this.sliderDragging) return;
     clear(this.statusLeft);
     clear(this.statusRight);
     if (!tab) {
@@ -434,7 +449,7 @@ export class EditorView {
           this.host.updateConfig({ theme: next });
         },
       }),
-      h('span', { text: '100%' }),
+      h('span', { class: 'status-item zoom-pct', text: `${Math.round(this.host.config.previewZoom * 100)}%` }),
       this.zoomSlider,
     );
   }
@@ -446,7 +461,10 @@ export class EditorView {
     tab.scrollTop = this.editor?.getScrollTop() ?? 0;
     tab.mode = mode;
     this.applyMode(mode);
-    if (mode === 'split') void this.refreshPreview();
+    // 任何模式切换后都刷新预览（gutter/布局随模式变化）并让编辑器重新测量，
+    // 防止面板宽度变化后内容没有自适应而向右扩展
+    void this.refreshPreview();
+    requestAnimationFrame(() => this.editor?.view.requestMeasure());
     this.renderStatus();
   }
 
@@ -545,6 +563,14 @@ export class EditorView {
       applyTheme(cfg.theme, cfg.uiFontScale);
       const themeBtn = this.statusRight.querySelector<HTMLButtonElement>('button[title="切换主题"], button[title="Switch Theme"]');
       if (themeBtn) themeBtn.textContent = cfg.theme === 'dark' ? '☀' : '☾';
+      this.renderStatus();
+    });
+    // 缩放滑块拖动中的轻量事件：仅应用缩放，不触发状态栏重建
+    window.addEventListener('rustmd:preview-zoom', (e) => {
+      const val = (e as CustomEvent<number>).detail;
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        this.applyZoom(Math.max(0.5, Math.min(2, val)));
+      }
     });
   }
 

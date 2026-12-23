@@ -97,7 +97,12 @@ export class GeneralSettings {
         max: '2',
         step: '0.05',
         value: String(cfg.previewZoom),
-        oninput: (e: Event) => this.host.updateConfig({ previewZoom: Number((e.target as HTMLInputElement).value) }),
+        oninput: (e: Event) => {
+          // 拖动中只发轻量事件实时预览，松手（change）才持久化
+          const val = Number((e.target as HTMLInputElement).value);
+          window.dispatchEvent(new CustomEvent('rustmd:preview-zoom', { detail: val }));
+        },
+        onchange: (e: Event) => this.host.updateConfig({ previewZoom: Number((e.target as HTMLInputElement).value) }),
       })),
       row(t('largeDocThreshold'), '超过阈值自动降级为停笔刷新', h('input', {
         class: 'input',
