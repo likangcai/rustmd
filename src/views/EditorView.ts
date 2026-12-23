@@ -26,6 +26,8 @@ export class EditorView {
   private previewPane: HTMLElement;
   private previewScroll: HTMLElement;
   private previewDoc: HTMLElement;
+  private htmlHost: HTMLElement;
+  private htmlFrame: HTMLIFrameElement;
   private pdfHost: HTMLElement;
   private statusLeft: HTMLElement;
   private statusRight: HTMLElement;
@@ -72,6 +74,13 @@ export class EditorView {
     this.previewDoc = h('div', { class: 'preview-doc' });
     this.previewScroll = h('div', { class: 'preview-scroll', onclick: (e) => this.onPreviewClick(e) }, this.previewDoc);
     this.pdfHost = h('div', { class: 'editor-pane hidden' });
+    // HTML 文件阅读模式：iframe 沙箱渲染网页效果
+    this.htmlFrame = h('iframe', {
+      class: 'html-frame',
+      sandbox: 'allow-scripts',
+      title: 'HTML 预览',
+    }) as HTMLIFrameElement;
+    this.htmlHost = h('div', { class: 'html-host hidden' }, this.htmlFrame);
     this.previewPane = h('div', { class: 'preview-pane' }, this.previewScroll);
     this.preview = new PreviewRenderer(this.previewDoc);
 
@@ -119,7 +128,7 @@ export class EditorView {
       h('div', { class: 'spacer' }),
       this.statusRight,
     );
-    const body = h('div', { class: 'editor-body' }, this.sidebar, h('div', { class: 'editor-main' }, this.editorPane, this.previewPane, this.pdfHost));
+    const body = h('div', { class: 'editor-body' }, this.sidebar, h('div', { class: 'editor-main' }, this.editorPane, this.previewPane, this.pdfHost, this.htmlHost));
     this.element = h('div', { class: 'editor-shell' }, this.tabsWrap, this.toolbar, body, statusbar);
 
     this.sync = new ScrollSync({
@@ -377,11 +386,19 @@ export class EditorView {
     const isPdf = tab?.fileType === 'pdf';
     const isTxt = tab?.fileType === 'text';
     const isFolder = tab?.fileType === 'folder';
-    this.toolbar.style.display = !isPdf && !isFolder && mode !== 'reading' ? 'flex' : 'none';
-    this.editorPane.classList.toggle('hidden', isPdf || isFolder || mode === 'reading');
-    this.previewPane.classList.toggle('hidden', isPdf || isFolder || isTxt || mode === 'source');
+    const ext = tab?.path?.slice(tab.path.lastIndexOf('.') + 1).toLowerCase() ?? '';
+    const isHtml = isTxt && (ext === 'html' || ext === 'htm');
+    // text 非 html 没有阅读视图：reading 一律按源码显示，避免编辑区空白
+    const effectiveMode: WorkMode = isTxt && !isHtml && mode === 'reading' ? 'source' : mode;
+    const readingHtml = isHtml && effectiveMode === 'reading';
+    this.toolbar.style.display = !isPdf && !isFolder && effectiveMode !== 'reading' ? 'flex' : 'none';
+    this.editorPane.classList.toggle('hidden', isPdf || isFolder || effectiveMode === 'reading');
+    this.previewPane.classList.toggle('hidden', isPdf || isFolder || isTxt || effectiveMode === 'source');
+    // HTML 文件阅读模式 → 沙箱 iframe 渲染网页
+    this.htmlHost.classList.toggle('hidden', !readingHtml);
+    if (readingHtml && tab) this.htmlFrame.srcdoc = tab.content;
     this.sidebar.classList.toggle('collapsed', !this.sidebarVisible || isPdf);
-    this.enabledSync = mode === 'split' && tab?.fileType === 'markdown';
+    this.enabledSync = effectiveMode === 'split' && tab?.fileType === 'markdown';
     this.sync.setEnabled(this.enabledSync);
   }
 
@@ -529,10 +546,28 @@ export class EditorView {
         h('div', { class: 'sep' }),
       );
     } else if (tab.fileType === 'text') {
-      this.statusRight.append(
-        h('span', { class: 'status-item', text: t('sourceMode') }),
-        h('div', { class: 'sep' }),
-      );
+      const textExt = tab.path?.slice(tab.path.lastIndexOf('.') + 1).toLowerCase() ?? '';
+      const isHtmlFile = textExt === 'html' || textExt === 'htm';
+      if (isHtmlFile) {
+        this.statusRight.append(
+          h('button', {
+            class: `status-btn ${tab.mode === 'reading' ? 'active' : ''}`,
+            text: '网页预览',
+            onclick: () => this.setMode('reading'),
+          }),
+          h('button', {
+            class: `status-btn ${tab.mode !== 'reading' ? 'active' : ''}`,
+            text: t('sourceMode'),
+            onclick: () => this.setMode('source'),
+          }),
+          h('div', { class: 'sep' }),
+        );
+      } else {
+        this.statusRight.append(
+          h('span', { class: 'status-item', text: t('sourceMode') }),
+          h('div', { class: 'sep' }),
+        );
+      }
     }
     this.statusRight.append(
       h('button', {

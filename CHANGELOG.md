@@ -5,6 +5,8 @@
 ## [0.9.0] - 2026-12-23
 
 ### 新增
+- **HTML 文件网页预览**：.html/.htm 文件打开默认显示渲染后的网页效果（沙箱 iframe，脚本在隔离 origin 中执行），状态栏「网页预览/源码模式」可切换
+- 设置页内容自适应居中（关于我们等区块原为固定 720px 左对齐，右侧留白）
 - **真实插件本体**：新增 `plugins/` 目录，实现三个符合 v2 契约的 sidecar 插件并可发布安装——
   - `convert_md`：Word(.docx) / EPUB / HTML → Markdown（标题、粗斜体、列表、表格、超链接）；
   - `typst_export`：Markdown → Typst 源文件，检测到 Typst CLI 时编译 PDF/SVG/PNG（多页 PNG 打包 ZIP，frontmatter 自动剥离）；
@@ -37,7 +39,7 @@
 - 清理 clippy 告警，`cargo clippy --all-targets` 零告警
 
 ### 修复（UI 体验反馈）
-- 非 Markdown 文件（xlsx/php/txt 等）状态栏不再显示阅读/编辑/源码模式按钮组（此类文件强制单一视图，「阅读高亮 + 导航编辑」的假不一致误导用户），text 文件显示静态「源码模式」
+- 非 Markdown 文件（xlsx/php/txt 等）状态栏不再显示阅读/编辑/源码模式按钮组（此类文件强制单一视图，「阅读高亮 + 导航编辑」的假不一致误导用户），text 文件显示静态「源码模式」；修复 text 文件在阅读模式下编辑区空白的隐患
 - 移除窗口 Moved 事件监听：拖动窗口时「收缩+居中」与用户拖动互相打架，高频 resize 可能导致 WebView2 渲染错乱（页面 chrome 元素消失）；屏幕适配仅在启动时执行
 - 修复保存设置失败 `unknown variant xxlarge`：界面字体大小的超大/特大档位前后端序列化统一为小写（alias 兼容历史 camelCase 值）
 - 插件下载 404 时给出明确提示「插件包尚未发布：请使用插件管理页导入离线包」，替代笼统的网络错误
