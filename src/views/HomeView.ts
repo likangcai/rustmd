@@ -3,65 +3,7 @@ import { ensurePlugin, performExport, pickExportFormat, type ExportSource } from
 import { t } from '../i18n';
 import { clear, elideMiddle, formatSize, formatTime, h, pickFiles, pickSavePath, toast } from '../ui';
 import type { AppHost } from '../host';
-
-const SAMPLE_MD = `# rustmd 语法样例
-
-> 本地优先、跨平台、轻量化的 Markdown 编辑预览与转换工作台。
-
-## 标题与文本
-
-支持 **加粗**、*斜体*、~~删除线~~、\`行内代码\` 以及 [链接](https://www.example.com)。
-
-## 列表
-
-- 项目一
-- 项目二
-  - 子项目
-
-1. 有序列表一
-2. 有序列表二
-
-- [x] 已完成
-- [ ] 待办事项
-
-## 代码块
-
-\`\`\`rust
-fn main() {
-    println!("Hello, rustmd!");
-}
-\`\`\`
-
-## 表格
-
-| 功能 | 状态 |
-|---|---|
-| 双向定点跳转 | ✅ |
-| 编码探测 | ✅ |
-| 自包含 HTML 导出 | ✅ |
-
-## 数学公式
-
-行内公式：$E = mc^2$
-
-块公式：
-
-$$
-\\int_{-\\infty}^{\\infty} e^{-x^2} dx = \\sqrt{\\pi}
-$$
-
-## 图表
-
-\`\`\`mermaid
-flowchart LR
-  A[Markdown] --> B[预览]
-  B --> C[导出]
-\`\`\`
-
-## 表情
-
-:smile: :rocket: :sparkles: :heart:
-`;
+import sampleDoc from '../assets/markdown-syntax-sample.md?raw';
 
 export class HomeView {
   readonly element: HTMLElement;
@@ -168,6 +110,8 @@ export class HomeView {
     if (this.recent.length === 0) {
       panel.append(h('div', { class: 'empty-state', text: t('noRecent') }));
     } else {
+      // 借鉴 mdput：最近文档超出可视区域时支持上下滚动
+      const scroll = h('div', { class: 'recent-scroll' });
       const table = h('table', { class: 'recent-table' });
       table.append(
         h('tr', {}, h('th', { text: '文件名' }), h('th', { text: '路径' }), h('th', { text: '时间' }), h('th', { text: '大小' }), h('th', {})),
@@ -197,7 +141,8 @@ export class HomeView {
           if (!exists) tr.classList.add('missing');
         }).catch(() => {});
       }
-      panel.append(table);
+      scroll.append(table);
+      panel.append(scroll);
     }
     this.mainArea.append(panel);
   }
@@ -277,10 +222,11 @@ export class HomeView {
   }
 
   private async openSample() {
-    const name = 'rustmd-syntax-sample.md';
+    // 语法样例文档：《Markdown 语法样例大全》（随应用内置）
+    const name = 'Markdown 语法样例大全.md';
     const savePath = await pickSavePath(name, [{ name: 'Markdown', extensions: ['md'] }]);
     if (!savePath) return;
-    await api.writeTextFile(savePath, SAMPLE_MD, 'UTF-8', 'LF', false);
+    await api.writeTextFile(savePath, sampleDoc, 'UTF-8', 'LF', false);
     await this.host.openPath(savePath);
   }
 

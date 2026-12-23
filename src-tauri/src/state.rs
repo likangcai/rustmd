@@ -107,6 +107,12 @@ pub struct AppConfig {
     pub plugin_update_channel: UpdateChannel,
     pub plugin_mirror: Option<String>,
     pub auto_check_plugin_updates: bool,
+    /// 文件关联选中的扩展名（空 = 默认全选）
+    #[serde(default)]
+    pub assoc_selected: Vec<String>,
+    /// 用户自定义关联后缀
+    #[serde(default)]
+    pub assoc_custom: Vec<String>,
 }
 
 impl Default for AppConfig {
@@ -130,6 +136,8 @@ impl Default for AppConfig {
             plugin_update_channel: UpdateChannel::Stable,
             plugin_mirror: None,
             auto_check_plugin_updates: true,
+            assoc_selected: Vec::new(),
+            assoc_custom: Vec::new(),
         }
     }
 }
@@ -143,6 +151,15 @@ impl AppConfig {
         }
         self.preview_zoom = self.preview_zoom.clamp(0.5, 2.5);
         self.large_doc_threshold_kb = self.large_doc_threshold_kb.clamp(50, 10_000);
+        let norm_ext = |s: &String| {
+            let t = s.trim().to_lowercase();
+            if t.starts_with('.') { t } else { format!(".{t}") }
+        };
+        for ext in self.assoc_selected.iter_mut().chain(self.assoc_custom.iter_mut()) {
+            *ext = norm_ext(ext);
+        }
+        self.assoc_selected.retain(|e| !e.trim().is_empty());
+        self.assoc_custom.retain(|e| !e.trim().is_empty());
     }
 }
 

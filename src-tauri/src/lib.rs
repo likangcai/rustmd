@@ -53,6 +53,8 @@ pub fn run() {
             commands::get_config,
             commands::update_config,
             commands::register_file_assoc,
+            commands::query_file_assoc,
+            commands::apply_file_assoc,
             commands::export_html,
             commands::export_pdf_webview,
             commands::export_docx_light,

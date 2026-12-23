@@ -29,6 +29,25 @@ export interface AppConfig {
   pluginUpdateChannel: UpdateChannel;
   pluginMirror: string | null;
   autoCheckPluginUpdates: boolean;
+  assocSelected: string[];
+  assocCustom: string[];
+}
+
+export interface AssocExtState {
+  ext: string;
+  associated: boolean;
+}
+
+export interface AssocGroupState {
+  name: string;
+  extensions: AssocExtState[];
+}
+
+export interface AssocState {
+  groups: AssocGroupState[];
+  selected: string[];
+  custom: string[];
+  platformSupported: boolean;
 }
 
 export interface RecentFile {
