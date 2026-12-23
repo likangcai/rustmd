@@ -32,6 +32,8 @@
 - 清理 clippy 告警，`cargo clippy --all-targets` 零告警
 
 ### 修复（UI 体验反馈）
+- 修复保存设置失败 `unknown variant xxlarge`：界面字体大小的超大/特大档位前后端序列化统一为小写（alias 兼容历史 camelCase 值）
+- 插件下载 404 时给出明确提示「插件包尚未发布：请使用插件管理页导入离线包」，替代笼统的网络错误
 - 修复插入菜单二/三级子菜单内嵌重叠：子菜单改为显式定位（默认贴主菜单右缘飞出，视口右侧空间不足时向左翻出），并补充悬停离开的延迟收起
 - 代码块菜单图标升级为彩色语言徽标（JS/TS/PY/CSS/HTML/JSON/YAML/XML/GO/C++/C#/php，借鉴 mdput 的 monogram 图标），LeafItem 支持可选 iconBg/iconColor
 - 修复窗口超出屏幕导致底部状态栏（行数/模式按钮/目录/主题/缩放）与右侧内容被截断：
