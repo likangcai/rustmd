@@ -1,5 +1,6 @@
 import { api } from '../api';
 import { h } from '../ui';
+import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 
 interface PdfPageProxy {
   getViewport: (opts: { scale: number }) => { width: number; height: number };
@@ -38,11 +39,10 @@ export class PdfViewer {
       const binary = atob(base64);
       const bytes = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      const pdfjs = await import('pdfjs-dist');
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-        'pdfjs-dist/build/pdf.worker.min.mjs',
-        import.meta.url,
-      ).toString();
+      // 使用 legacy 构建：内置 core-js polyfill，兼容较旧的 WebView2 运行时
+      // （新式构建依赖 Map.prototype.getOrInsertComputed，旧内核会报 not a function）
+      const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
       this.doc = (await pdfjs.getDocument({ data: bytes }).promise) as unknown as PdfDocumentProxy;
       this.page = 1;
       await this.render();

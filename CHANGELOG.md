@@ -32,6 +32,7 @@
 - 清理 clippy 告警，`cargo clippy --all-targets` 零告警
 
 ### 修复（UI 体验反馈）
+- 修复打开 PDF 报「PDF 渲染失败: getOrInsertComputed is not a function」：pdfjs-dist 新式构建依赖较新 V8 内核的 `Map.prototype.getOrInsertComputed`，改用 legacy 构建（内置 core-js polyfill）并将 worker 改为 `?url` 显式资源引用，兼容旧版 WebView2 运行时
 - Windows 11 下通过 DWM API 强制启用圆角窗口（Windows 10 不支持系统圆角，保持默认）
 - 文件树新增「返回上一级」按钮，支持逐级向上导航
 - 多标签页横向滚动交互：鼠标滚轮在标签栏横滚、溢出时两端显示 ‹ › 箭头按钮、激活标签自动滚入可见区、隐藏原生滚动条
