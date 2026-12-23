@@ -6,7 +6,7 @@ export class About {
   readonly element: HTMLElement;
 
   constructor() {
-    this.element = h('div', { style: 'max-width:720px' },
+    this.element = h('div', { style: 'width:100%;max-width:860px;margin:0 auto' },
       h('h2', { text: `${t('appName')} · ${t('about')}` }),
       h('p', { class: 'page-desc', text: t('aboutDesc') }),
       h('div', { class: 'setting-row' },

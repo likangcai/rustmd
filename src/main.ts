@@ -307,7 +307,14 @@ class App implements AppHost {
         path, title: name, content, encoding, eol, hasBom,
         readOnly: isPdf || info.isDir,
         fileType,
-        mode: fileType === 'markdown' ? this.config.defaultWorkMode : 'source',
+        // HTML 文件默认网页渲染预览；其余文本/代码文件直接源码
+        mode: fileType === 'markdown'
+          ? this.config.defaultWorkMode
+          : isPdf || info.isDir
+            ? this.config.defaultWorkMode
+            : ext === 'html' || ext === 'htm'
+              ? 'reading'
+              : 'source',
       });
       this.tabs.push(tab);
       this.activeTabId = tab.id;
