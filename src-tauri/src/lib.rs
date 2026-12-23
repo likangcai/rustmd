@@ -37,14 +37,8 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("main") {
                 platform::window::apply_rounded_corners(&win);
                 platform::window::fit_window_to_screen(&win);
-                // 拖动到其他显示器或 DPI 变化时重新适配屏幕
-                let win_for_events = win.clone();
-                win.on_window_event(move |event| {
-                    // 窗口移动（含跨显示器/DPI 变化）时重新适配屏幕
-                    if matches!(event, tauri::WindowEvent::Moved(_)) {
-                        platform::window::fit_window_to_screen(&win_for_events);
-                    }
-                });
+                // 注意：不监听 Moved 事件重复适配——拖动窗口时收缩+居中会与用户
+                // 拖动互相打架，且高频 resize 可能导致 WebView2 渲染错乱
             }
             app.manage(state);
             Ok(())

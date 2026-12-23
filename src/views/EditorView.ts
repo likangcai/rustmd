@@ -505,22 +505,36 @@ export class EditorView {
     this.statusRight.append(
       h('span', { class: 'status-item', text: `${tab.encoding || 'UTF-8'} · ${tab.eol || 'LF'}` }),
       h('div', { class: 'sep' }),
-      h('button', {
-        class: `status-btn ${tab.mode === 'reading' ? 'active' : ''}`,
-        text: t('readingMode'),
-        onclick: () => this.setMode('reading'),
-      }),
-      h('button', {
-        class: `status-btn ${tab.mode === 'split' ? 'active' : ''}`,
-        text: t('editMode'),
-        onclick: () => this.setMode('split'),
-      }),
-      h('button', {
-        class: `status-btn ${tab.mode === 'source' ? 'active' : ''}`,
-        text: t('sourceMode'),
-        onclick: () => this.setMode('source'),
-      }),
-      h('div', { class: 'sep' }),
+    );
+    // 模式按钮组仅对 Markdown 有意义：text/pdf/folder 文件强制单一视图，
+    // 显示「阅读模式高亮 + 导航编辑高亮」的假不一致会让用户误以为状态错乱
+    const isMarkdown = tab.fileType === 'markdown';
+    if (isMarkdown) {
+      this.statusRight.append(
+        h('button', {
+          class: `status-btn ${tab.mode === 'reading' ? 'active' : ''}`,
+          text: t('readingMode'),
+          onclick: () => this.setMode('reading'),
+        }),
+        h('button', {
+          class: `status-btn ${tab.mode === 'split' ? 'active' : ''}`,
+          text: t('editMode'),
+          onclick: () => this.setMode('split'),
+        }),
+        h('button', {
+          class: `status-btn ${tab.mode === 'source' ? 'active' : ''}`,
+          text: t('sourceMode'),
+          onclick: () => this.setMode('source'),
+        }),
+        h('div', { class: 'sep' }),
+      );
+    } else if (tab.fileType === 'text') {
+      this.statusRight.append(
+        h('span', { class: 'status-item', text: t('sourceMode') }),
+        h('div', { class: 'sep' }),
+      );
+    }
+    this.statusRight.append(
       h('button', {
         class: `status-btn ${this.sidebarVisible ? 'active' : ''}`,
         text: t('toc'),
