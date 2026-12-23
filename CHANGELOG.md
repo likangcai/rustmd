@@ -1,0 +1,37 @@
+# 更新日志
+
+本项目采用 [语义化版本](https://semver.org/lang/zh-CN/)。主版本号与上游技术迭代保持一致，当前为 `0.9.0`。
+
+## [0.9.0] - 2026-12-23
+
+### 新增
+- Tauri 2 桌面壳、单实例路径转发、文件关联（含 `text/markdown` MIME）与应用内绑定修复
+- 首页工作台：最近文档（去重/上限 50/缺失灰显）、快捷入口、转换中心、设置
+- 编辑器：CodeMirror 6、阅读/编辑/源码三模式、多标签、目录与 ScrollSpy、文件树单层懒加载
+- 按源码行号锚定的编辑 ↔ 预览双向定点跳转（防抖动、方向锁、`scrollend` 复位）
+- 编码探测与保真写回、Windows 长路径/UNC 路径规范化、外部修改监视
+- `ammonia` + DOMPurify 双重 XSS 净化；YAML frontmatter 渲染与导出
+- 自包含 HTML、基础 Word（OOXML）、WebView2 打印 PDF（强制浅色）导出
+- KaTeX / Mermaid / Emoji / PDF.js 懒加载与 `.txt` / `.pdf` / 文件夹打开
+- 设置热更新：中英双语、三态主题、界面字体五档、刷新策略与大文档降级
+- 插件管理框架：清单、HTTPS 下载、SHA256/签名校验、原子安装/卸载、离线导入
+- 统一 `typst_export` 插件引擎（PDF/SVG/PNG 稳定，HTML 实验性，多页 ZIP，联动 `cjk_fonts`）
+- `convert_md` 文件转 MD 批量队列（失败隔离、重试、取消）
+- 完整快捷键、富文本插入工具栏、预览行号边距与缩放
+
+### 文档
+- 补齐开源文档：`README.md`、`DESIGN.md`、`LICENSE`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`CHANGELOG.md`、`docs/PLUGIN_PROTOCOL.md`、`docs/VERSIONING.md`
+- 新增 GitHub Actions 三平台 tag 触发打包流程（`.github/workflows/release.yml`）与 X.Y.Z 版本号规则
+
+### 修复（代码审查）
+- 修复 `convert::retry` 重试任务时将输出误写到应用数据目录的问题（改为复用原始输出目录）
+- 修复 Windows UNC 路径添加 `\\?\` 长路径前缀的格式错误（应为 `\\?\UNC\`）
+- 修复外部文件修改监视中 `\\?\` 前缀导致的事件路径比较失败
+- 将 DOCX 导出循环内重复编译的正则改为静态缓存，消除大文档导出性能隐患
+- 修正 `SECURITY.md` 中关于插件签名校验的表述（当前仅启用 SHA256，签名校验预留）
+- 清理 clippy 告警，`cargo clippy --all-targets` 零告警
+
+### 说明
+- 插件官方下载源与安装包发布渠道待配置；当前可通过插件管理页导入离线包，或从源码构建。
+
+[0.9.0]: https://github.com/likangcai/rustmd/releases/tag/v0.9.0

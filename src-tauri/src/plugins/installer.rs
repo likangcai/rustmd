@@ -1,0 +1,406 @@
+use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::path::Path;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::plugins::manifest::{
+    builtin_catalog, compare_version, current_platform, PluginManifest, PluginStatus,
+    PLUGIN_API_VERSION,
+};
+use crate::plugins::runtime;
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}
+
+fn find_manifest(catalog: &[PluginManifest], id: &str) -> Result<PluginManifest, String> {
+    catalog
+        .iter()
+        .find(|m| m.id == id)
+        .cloned()
+        .ok_or_else(|| format!("未知插件: {id}"))
+}
+
+pub fn verify_compatibility(manifest: &PluginManifest) -> Result<(), String> {
+    if manifest.api_version != PLUGIN_API_VERSION {
+        return Err(format!(
+            "插件 API 版本 {} 与当前 {} 不兼容",
+            manifest.api_version, PLUGIN_API_VERSION
+        ));
+    }
+    if !manifest
+        .platforms
+        .iter()
+        .any(|p| p == current_platform() || p == "any")
+    {
+        return Err(format!("插件不支持当前平台 {}", current_platform()));
+    }
+    Ok(())
+}
+
+/// 纯安装核心：校验 + 解压到临时目录 + 原子重命名。与 AppHandle 解耦，便于集成测试。
+/// 失败时清理临时目录，保证不会破坏已有安装。
+pub fn install_package_to_base(
+    package_path: &str,
+    expected_sha256: Option<&str>,
+    plugins_root: &Path,
+    catalog: &[PluginManifest],
+) -> Result<(PluginManifest, std::path::PathBuf), String> {
+    let pkg = crate::io::path::normalize_path(package_path)?;
+    let digest = sha256_file(&pkg)?;
+    if let Some(expected) = expected_sha256 {
+        if !expected.is_empty() && !expected.eq_ignore_ascii_case(&digest) {
+            return Err("插件包 SHA256 校验失败".into());
+        }
+    }
+    let file = std::fs::File::open(&pkg).map_err(|e| e.to_string())?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("解压插件包失败: {e}"))?;
+    let mut manifest_str = None;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let name = entry.name().replace('\\', "/");
+        if name == "manifest.json" || name.ends_with("/manifest.json") {
+            let mut s = String::new();
+            entry
+                .read_to_string(&mut s)
+                .map_err(|e| format!("读取插件清单失败: {e}"))?;
+            manifest_str = Some(s);
+            break;
+        }
+    }
+    let manifest_str = manifest_str.ok_or_else(|| "插件包缺少 manifest.json".to_string())?;
+    let manifest: PluginManifest =
+        serde_json::from_str(&manifest_str).map_err(|e| format!("解析插件清单失败: {e}"))?;
+    verify_compatibility(&manifest)?;
+
+    // If catalog declares a sha256, enforce it.
+    if let Ok(catalog_manifest) = find_manifest(catalog, &manifest.id) {
+        if !catalog_manifest.sha256.is_empty()
+            && !catalog_manifest.sha256.eq_ignore_ascii_case(&digest)
+        {
+            return Err("插件包哈希与官方清单不一致".into());
+        }
+    }
+
+    let safe_id: String = manifest.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let safe_ver: String = manifest
+        .version
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-')
+        .collect();
+    let target = plugins_root.join(safe_id).join(safe_ver);
+    let temp = target.with_extension("tmp");
+    if temp.exists() {
+        std::fs::remove_dir_all(&temp).map_err(|e| e.to_string())?;
+    }
+    let extract = (|| -> Result<(), String> {
+        std::fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+            let rel = entry.name().replace('\\', "/");
+            if rel.starts_with('/') || rel.contains("..") {
+                return Err("插件包包含非法路径".into());
+            }
+            let out = temp.join(&rel);
+            if entry.is_dir() {
+                std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            } else {
+                if let Some(parent) = out.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                let mut w = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+                std::io::copy(&mut entry, &mut w).map_err(|e| e.to_string())?;
+            }
+        }
+        // 校验 plugin.json（v2 契约）若存在
+        crate::plugins::contract::load_descriptor(&temp)?;
+        Ok(())
+    })();
+    if let Err(e) = extract {
+        let _ = std::fs::remove_dir_all(&temp);
+        return Err(e);
+    }
+    if target.exists() {
+        std::fs::remove_dir_all(&target).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&temp, &target).map_err(|e| format!("原子安装失败: {e}"))?;
+    Ok((manifest, target))
+}
+
+/// Install a verified plugin package (.zip) containing manifest.json + payload.
+pub fn install_from_package(
+    app: &AppHandle,
+    package_path: &str,
+    expected_sha256: Option<&str>,
+) -> Result<String, String> {
+    let root = runtime::plugins_root(app)?;
+    let (manifest, target) =
+        install_package_to_base(package_path, expected_sha256, &root, &builtin_catalog())?;
+
+    let state = app.state::<crate::state::AppState>();
+    state.set_plugin_status(
+        app,
+        &manifest.id,
+        PluginStatus::Installed {
+            version: manifest.version.clone(),
+            path: target.to_string_lossy().to_string(),
+        },
+    );
+    let _ = app.emit(
+        "plugin-installed",
+        serde_json::json!({ "id": manifest.id, "version": manifest.version }),
+    );
+    Ok(format!("{} v{} 安装成功", manifest.name, manifest.version))
+}
+
+pub fn download_and_install(app: &AppHandle, id: &str) -> Result<String, String> {
+    let manifest = find_manifest(&builtin_catalog(), id)?;
+    verify_compatibility(&manifest)?;
+    if !manifest.download_url.starts_with("https://") {
+        return Err("插件下载仅允许 HTTPS".into());
+    }
+    let state = app.state::<crate::state::AppState>();
+    state.set_plugin_status(app, id, PluginStatus::Downloading { progress: 0 });
+
+    let result = (|| -> Result<String, String> {
+        let mut resp = ureq::get(&manifest.download_url)
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(120)))
+            .build()
+            .call()
+            .map_err(|e| format!("下载失败（请检查网络或使用离线包）: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("下载失败: HTTP {}", resp.status()));
+        }
+        let tmp = std::env::temp_dir().join(format!("rustmd-plugin-{id}.tmp"));
+        let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        let mut buf = [0u8; 32 * 1024];
+        let mut downloaded = 0u64;
+        let mut reader = resp.body_mut().as_reader();
+        loop {
+            let n = reader.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            std::io::Write::write_all(&mut file, &buf[..n]).map_err(|e| e.to_string())?;
+            downloaded += n as u64;
+            let progress = ((downloaded * 100) / manifest.size_bytes.max(1)).min(99) as u8;
+            state.set_plugin_status(app, id, PluginStatus::Downloading { progress });
+            let _ = app.emit(
+                "plugin-progress",
+                serde_json::json!({ "id": id, "progress": progress }),
+            );
+        }
+        drop(file);
+        state.set_plugin_status(app, id, PluginStatus::Verifying);
+        let digest = sha256_file(&tmp)?;
+        if !manifest.sha256.is_empty() && !manifest.sha256.eq_ignore_ascii_case(&digest) {
+            return Err("下载包 SHA256 校验失败".into());
+        }
+        let tmp_str = tmp.to_string_lossy().to_string();
+        let msg = install_from_package(app, &tmp_str, None)?;
+        let _ = std::fs::remove_file(&tmp);
+        Ok(msg)
+    })();
+
+    if let Err(e) = &result {
+        state.set_plugin_status(
+            app,
+            id,
+            PluginStatus::Failed {
+                message: e.clone(),
+            },
+        );
+        let _ = app.emit("plugin-failed", serde_json::json!({ "id": id, "message": e }));
+    }
+    result
+}
+
+pub fn uninstall(app: &AppHandle, id: &str) -> Result<String, String> {
+    let state = app.state::<crate::state::AppState>();
+    let version = runtime::installed_version(app, id);
+    if let Some(v) = version {
+        if let Ok(dir) = runtime::plugin_dir(app, id, &v) {
+            if dir.exists() {
+                std::fs::remove_dir_all(&dir).map_err(|e| format!("卸载失败: {e}"))?;
+            }
+        }
+    }
+    let root = runtime::plugins_root(app)?.join(id);
+    if root.exists() {
+        std::fs::remove_dir_all(&root).ok();
+    }
+    state.set_plugin_status(app, id, PluginStatus::NotInstalled);
+    let _ = app.emit("plugin-uninstalled", serde_json::json!({ "id": id }));
+    Ok(format!("插件 {id} 已卸载，功能已降级为主包默认"))
+}
+
+pub fn check_updates(app: &AppHandle) -> Vec<(String, String)> {
+    let mut updates = Vec::new();
+    let catalog = builtin_catalog();
+    for item in &catalog {
+        if let Some(installed) = runtime::installed_version(app, &item.id) {
+            if compare_version(&item.version, &installed).is_gt() {
+                let state = app.state::<crate::state::AppState>();
+                state.set_plugin_status(
+                    app,
+                    &item.id,
+                    PluginStatus::UpdateAvailable {
+                        installed: installed.clone(),
+                        latest: item.version.clone(),
+                    },
+                );
+                updates.push((item.id.clone(), item.version.clone()));
+            }
+        }
+    }
+    updates
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    fn make_manifest(id: &str, version: &str, api_version: u32) -> String {
+        serde_json::json!({
+            "id": id,
+            "name": "Test Plugin",
+            "description": "desc",
+            "category": "export",
+            "version": version,
+            "apiVersion": api_version,
+            "platforms": ["windows", "macos", "linux"],
+            "downloadUrl": "https://example.com/p.zip",
+            "sizeBytes": 100,
+            "installedSizeBytes": 200,
+            "sha256": "",
+            "license": "MIT"
+        })
+        .to_string()
+    }
+
+    fn make_zip(path: &std::path::Path, entries: &[(&str, &str)]) {
+        let file = std::fs::File::create(path).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (name, content) in entries {
+            zip.start_file(*name, opts).unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+
+    #[test]
+    fn sha256_mismatch_rejects_and_keeps_existing_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("plugins");
+        let target = root.join("demo_test").join("0.1.0");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("sentinel.txt"), "keep").unwrap();
+
+        let pkg = dir.path().join("p.zip");
+        make_zip(&pkg, &[("manifest.json", &make_manifest("demo_test", "0.1.0", PLUGIN_API_VERSION))]);
+
+        let err = install_package_to_base(
+            pkg.to_str().unwrap(),
+            Some("0000000000000000000000000000000000000000000000000000000000000000"),
+            &root,
+            &[],
+        );
+        assert!(err.is_err());
+        assert!(target.join("sentinel.txt").exists(), "已有安装不应被破坏");
+        assert!(!target.with_extension("tmp").exists(), "临时目录应被清理");
+    }
+
+    #[test]
+    fn path_traversal_rejected_with_rollback() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("plugins");
+        let pkg = dir.path().join("p.zip");
+        make_zip(
+            &pkg,
+            &[
+                ("manifest.json", &make_manifest("evil_test", "0.1.0", PLUGIN_API_VERSION)),
+                ("../escape.txt", "bad"),
+            ],
+        );
+        assert!(install_package_to_base(pkg.to_str().unwrap(), None, &root, &[]).is_err());
+        assert!(!root.join("evil_test").join("0.1.0.tmp").exists());
+        assert!(!dir.path().join("escape.txt").exists());
+    }
+
+    #[test]
+    fn incompatible_api_version_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("plugins");
+        let pkg = dir.path().join("p.zip");
+        make_zip(&pkg, &[("manifest.json", &make_manifest("old_test", "0.1.0", PLUGIN_API_VERSION + 9))]);
+        assert!(install_package_to_base(pkg.to_str().unwrap(), None, &root, &[]).is_err());
+        assert!(!root.join("old_test").exists());
+    }
+
+    #[test]
+    fn valid_package_installs_atomically_and_updates_existing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("plugins");
+        let pkg = dir.path().join("p.zip");
+        let manifest = make_manifest("good_test", "0.1.0", PLUGIN_API_VERSION);
+        let descriptor = r#"{"protocolVersion":2,"entry":"run.sh","capabilities":["export_typst"]}"#;
+        make_zip(
+            &pkg,
+            &[
+                ("manifest.json", &manifest),
+                ("plugin.json", descriptor),
+                ("run.sh", "#!/bin/sh\necho ok\n"),
+            ],
+        );
+        let (m, target) = install_package_to_base(pkg.to_str().unwrap(), None, &root, &[]).unwrap();
+        assert_eq!(m.id, "good_test");
+        assert!(target.join("run.sh").exists());
+        assert!(target.join("plugin.json").exists());
+        assert!(!target.with_extension("tmp").exists());
+
+        // 重新安装同版本（模拟原子升级/覆盖），内容应更新且无残留 tmp
+        make_zip(
+            &pkg,
+            &[
+                ("manifest.json", &manifest),
+                ("plugin.json", descriptor),
+                ("run.sh", "#!/bin/sh\necho updated\n"),
+            ],
+        );
+        install_package_to_base(pkg.to_str().unwrap(), None, &root, &[]).unwrap();
+        let content = std::fs::read_to_string(target.join("run.sh")).unwrap();
+        assert!(content.contains("updated"));
+        assert!(!target.with_extension("tmp").exists());
+    }
+
+    #[test]
+    fn invalid_descriptor_rolls_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("plugins");
+        let pkg = dir.path().join("p.zip");
+        make_zip(
+            &pkg,
+            &[
+                ("manifest.json", &make_manifest("bad_desc", "0.1.0", PLUGIN_API_VERSION)),
+                ("plugin.json", r#"{"protocolVersion":99,"entry":"run.sh"}"#),
+            ],
+        );
+        assert!(install_package_to_base(pkg.to_str().unwrap(), None, &root, &[]).is_err());
+        assert!(!root.join("bad_desc").join("0.1.0").exists());
+        assert!(!root.join("bad_desc").join("0.1.0.tmp").exists());
+    }
+}

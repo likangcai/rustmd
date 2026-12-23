@@ -1,0 +1,557 @@
+import { api, listenEvent } from '../api';
+import { CodeEditor } from '../editor/cm';
+import { buildToolbar } from '../editor/toolbar';
+import { t } from '../i18n';
+import { PdfViewer } from '../preview/pdfViewer';
+import { PreviewRenderer } from '../preview/render';
+import { ScrollSync } from '../sync/scroll';
+import { applyTheme } from '../theme/theme';
+import { FileTree } from '../tree/FileTree';
+import { TocPanel } from '../toc/TocPanel';
+import type { DocumentTab, TocItem, WorkMode } from '../types';
+import { performExport, pickExportFormat, type ExportSource } from '../exportActions';
+import { clear, h, pickDirectory, pickFiles, showDialog, toast } from '../ui';
+import type { AppHost } from '../host';
+
+export class EditorView {
+  readonly element: HTMLElement;
+  private tabsBar: HTMLElement;
+  private toolbar: HTMLElement;
+  private sidebar: HTMLElement;
+  private sidebarSeg: HTMLElement;
+  private sidebarContent: HTMLElement;
+  private editorPane: HTMLElement;
+  private editorHost: HTMLElement;
+  private previewPane: HTMLElement;
+  private previewScroll: HTMLElement;
+  private previewDoc: HTMLElement;
+  private pdfHost: HTMLElement;
+  private statusLeft: HTMLElement;
+  private statusRight: HTMLElement;
+  private zoomSlider: HTMLInputElement;
+
+  private editor: CodeEditor | null = null;
+  private preview: PreviewRenderer;
+  private pdfViewer: PdfViewer | null = null;
+  private sync: ScrollSync;
+  private tocPanel: TocPanel;
+  private fileTree: FileTree;
+  private sidebarMode: 'toc' | 'tree' = 'toc';
+  private sidebarVisible = true;
+  private debounceTimer: number | null = null;
+  private switching = false;
+  private enabledSync = true;
+  private lastRenderedTabId = '';
+  private unlistenExternal: (() => void) | null = null;
+
+  constructor(private host: AppHost) {
+    this.tabsBar = h('div', { class: 'editor-tabs' });
+    this.toolbar = h('div', { class: 'toolbar' });
+    this.editorHost = h('div', { class: 'editor-host' });
+    this.editorPane = h('div', { class: 'editor-pane' }, this.editorHost);
+    this.previewDoc = h('div', { class: 'preview-doc' });
+    this.previewScroll = h('div', { class: 'preview-scroll', onclick: (e) => this.onPreviewClick(e) }, this.previewDoc);
+    this.pdfHost = h('div', { class: 'editor-pane hidden' });
+    this.previewPane = h('div', { class: 'preview-pane' }, this.previewScroll);
+    this.preview = new PreviewRenderer(this.previewDoc);
+
+    this.tocPanel = new TocPanel((item) => this.jumpToToc(item));
+    this.fileTree = new FileTree((path) => this.host.openPath(path));
+    this.sidebarSeg = h('div', { class: 'seg' });
+    this.sidebarContent = h('div', { class: 'sidebar-content' });
+    this.sidebar = h('aside', { class: 'sidebar-panel' }, h('div', { class: 'sidebar-head' }, this.sidebarSeg), this.sidebarContent);
+
+    this.statusLeft = h('div', { class: 'status-left', style: 'display:flex;gap:10px;align-items:center' });
+    this.statusRight = h('div', { class: 'status-right', style: 'display:flex;gap:6px;align-items:center' });
+    this.zoomSlider = h('input', {
+      type: 'range',
+      min: '0.5',
+      max: '2.0',
+      step: '0.05',
+      value: String(this.host.config.previewZoom),
+      title: '预览缩放',
+      oninput: (e: Event) => {
+        const val = Number((e.target as HTMLInputElement).value);
+        this.applyZoom(val);
+        this.host.updateConfig({ previewZoom: val });
+      },
+    }) as HTMLInputElement;
+
+    const statusbar = h(
+      'div',
+      { class: 'statusbar' },
+      this.statusLeft,
+      h('div', { class: 'spacer' }),
+      this.statusRight,
+    );
+    const body = h('div', { class: 'editor-body' }, this.sidebar, h('div', { class: 'editor-main' }, this.editorPane, this.previewPane, this.pdfHost));
+    this.element = h('div', { class: 'editor-shell' }, this.tabsBar, this.toolbar, body, statusbar);
+
+    this.sync = new ScrollSync({
+      editorTopLine: () => this.editor?.getTopLine() ?? 1,
+      previewScrollTop: () => this.previewScroll.scrollTop,
+      onEditorScroll: (y) => {
+        this.sync.runProgrammatic(() => { this.previewScroll.scrollTop = y; });
+      },
+      onPreviewScroll: (line) => {
+        const tab = this.host.activeTab;
+        if (!tab) return;
+        this.sync.runProgrammatic(() => this.editor?.scrollToLine(line, false, false));
+        this.tocPanel.scrollSpy(this.previewScroll);
+      },
+    });
+
+    this.renderToolbar();
+    this.renderSidebarHead();
+    this.listenExternalChanges();
+    this.listenConfigChanges();
+  }
+
+  private renderToolbar() {
+    this.toolbar.replaceChildren();
+    const actions = h('div', { style: 'display:flex;gap:6px;align-items:center;padding:0 6px' });
+    const fileMenu = h('select', {
+      class: 'select',
+      style: 'height:26px;font-size:.85em',
+      onchange: (e: Event) => {
+        const val = (e.target as HTMLSelectElement).value;
+        (e.target as HTMLSelectElement).value = '';
+        void this.onFileAction(val);
+      },
+    });
+    for (const [value, label] of [
+      ['', '文件 ▾'],
+      ['open', t('openFile')],
+      ['save', t('save')],
+      ['saveAs', t('saveAs')],
+      ['export', `导出…（含 Typst PDF/SVG/PNG）`],
+      ['print', t('print')],
+      ['addFolder', t('openFolder')],
+    ] as const) {
+      fileMenu.append(h('option', { value, text: label }));
+    }
+    actions.append(fileMenu);
+    this.toolbar.append(actions, h('div', { class: 'sep' }), buildToolbar(() => this.editor));
+    this.toolbar.append(
+      h('div', { class: 'spacer' }),
+      h('button', { class: 'tool-btn', text: '↻', title: '手动刷新预览', onclick: () => this.refreshPreview() }),
+    );
+  }
+
+  private renderSidebarHead() {
+    this.sidebarSeg.replaceChildren(
+      h('button', {
+        class: ` ${this.sidebarMode === 'toc' ? 'active' : ''}`,
+        text: t('toc'),
+        onclick: () => { this.sidebarMode = 'toc'; this.renderSidebarHead(); this.renderSidebarBody(); },
+      }),
+      h('button', {
+        class: ` ${this.sidebarMode === 'tree' ? 'active' : ''}`,
+        text: t('fileTree'),
+        onclick: () => { this.sidebarMode = 'tree'; this.renderSidebarHead(); this.renderSidebarBody(); },
+      }),
+    );
+  }
+
+  private renderSidebarBody() {
+    this.sidebarContent.replaceChildren(
+      this.sidebarMode === 'toc' ? this.tocPanel.element : this.fileTree.element,
+    );
+  }
+
+  async render() {
+    this.renderTabsBar();
+    this.renderToolbar();
+    this.renderSidebarHead();
+    this.renderSidebarBody();
+    const tab = this.host.activeTab;
+    if (!tab) {
+      this.editorPane.classList.add('hidden');
+      this.previewPane.classList.add('hidden');
+      this.pdfHost.classList.add('hidden');
+      this.renderStatus();
+      return;
+    }
+    const tabChanged = this.lastRenderedTabId !== tab.id;
+    this.lastRenderedTabId = tab.id;
+    this.switching = true;
+
+    if (!this.editor) {
+      this.editor = new CodeEditor(this.editorHost, tab.content, {
+        onChange: (content) => this.onEditorChange(content),
+        onCursor: (line) => {
+          const active = this.host.activeTab;
+          if (active) active.cursorLine = line;
+          this.renderStatus();
+        },
+        onScroll: () => {
+          const active = this.host.activeTab;
+          if (active) active.scrollTop = this.editor?.getScrollTop() ?? 0;
+        },
+      }, { syntaxHighlight: this.host.config.editorSyntaxHighlight, fontSize: this.host.config.editorFontSize });
+      this.sync.attach(this.editor.view.scrollDOM, this.previewScroll);
+    } else {
+      this.editor.setContent(tab.content);
+    }
+    this.editor.setSyntaxHighlight(tab.fileType === 'markdown' && this.host.config.editorSyntaxHighlight);
+    this.editor.setFontSize(this.host.config.editorFontSize);
+    this.editor.setReadOnly(tab.readOnly);
+    this.switching = false;
+
+    this.applyMode(tab.mode);
+    this.applyZoom(this.host.config.previewZoom);
+    this.sidebarVisible = tab.fileType === 'folder' ? true : this.host.config.showTocOnStartup;
+    this.sidebar.classList.toggle('collapsed', !this.sidebarVisible);
+    this.editorHost.classList.toggle('txt-editor', tab.fileType === 'text');
+
+    if (tab.fileType === 'folder') {
+      this.sidebarMode = 'tree';
+      this.renderSidebarHead();
+      this.renderSidebarBody();
+      this.editorPane.classList.add('hidden');
+      this.previewPane.classList.add('hidden');
+      this.pdfHost.classList.add('hidden');
+      if (tab.path) await this.fileTree.load(tab.path);
+    } else if (tab.fileType === 'pdf' && tab.path) {
+      this.pdfHost.classList.remove('hidden');
+      if (!this.pdfViewer) this.pdfViewer = new PdfViewer(this.pdfHost);
+      await this.pdfViewer.load(tab.path);
+    } else {
+      this.pdfHost.classList.add('hidden');
+      if (tabChanged) this.previewScroll.scrollTop = 0;
+      await this.refreshPreview();
+    }
+
+    if (tab.path && tab.fileType === 'markdown') {
+      api.watchFile(tab.path).catch(() => {});
+    }
+    if (tabChanged && tab.fileType === 'markdown') {
+      const sep = Math.max(tab.path?.lastIndexOf('/') ?? -1, tab.path?.lastIndexOf('\\') ?? -1);
+      this.fileTree.load(sep >= 0 ? tab.path!.slice(0, sep) : '').catch(() => {});
+    }
+    this.renderStatus();
+    requestAnimationFrame(() => {
+      if (tabChanged && tab.scrollTop > 0) {
+        this.editor?.setScrollTop(tab.scrollTop);
+      }
+    });
+  }
+
+  renderTabsBar() {
+    this.tabsBar.replaceChildren();
+    for (const tab of this.host.tabs) {
+      const node = h('div', {
+        class: `doc-tab ${tab.id === this.host.activeTabId ? 'active' : ''}`,
+        onclick: () => {
+          if (this.host.activeTabId !== tab.id) {
+            this.host.activeTabId = tab.id;
+            this.host.onTabChanged();
+          }
+        },
+        onauxclick: (e: MouseEvent) => {
+          if (e.button === 1) void this.host.closeTab(tab.id);
+        },
+      });
+      node.append(
+        h('span', { text: tab.fileType === 'pdf' ? '📕' : tab.fileType === 'folder' ? '📁' : tab.fileType === 'text' ? '📃' : '📄' }),
+        h('span', { class: 'tab-title', text: tab.title, title: tab.path ?? tab.title }),
+      );
+      if (tab.dirty) node.append(h('span', { class: 'dirty-dot' }));
+      node.append(h('button', {
+        class: 'tab-close',
+        text: '×',
+        title: '关闭',
+        onclick: (e: MouseEvent) => { e.stopPropagation(); void this.host.closeTab(tab.id); },
+      }));
+      this.tabsBar.append(node);
+    }
+    this.tabsBar.append(h('button', {
+      class: 'tabs-add',
+      text: '+',
+      title: t('newDoc'),
+      onclick: () => this.host.newTab(),
+    }));
+  }
+
+  private applyMode(mode: WorkMode) {
+    const tab = this.host.activeTab;
+    const isPdf = tab?.fileType === 'pdf';
+    const isTxt = tab?.fileType === 'text';
+    const isFolder = tab?.fileType === 'folder';
+    this.toolbar.style.display = !isPdf && !isFolder && mode !== 'reading' ? 'flex' : 'none';
+    this.editorPane.classList.toggle('hidden', isPdf || isFolder || mode === 'reading');
+    this.previewPane.classList.toggle('hidden', isPdf || isFolder || isTxt || mode === 'source');
+    this.sidebar.classList.toggle('collapsed', !this.sidebarVisible || isPdf);
+    this.enabledSync = mode === 'split' && tab?.fileType === 'markdown';
+    this.sync.setEnabled(this.enabledSync);
+  }
+
+  private applyZoom(zoom: number) {
+    this.previewDoc.style.setProperty('--preview-zoom', String(zoom));
+    this.zoomSlider.value = String(zoom);
+  }
+
+  private onEditorChange(content: string) {
+    if (this.switching) return;
+    const tab = this.host.activeTab;
+    if (!tab || tab.readOnly) return;
+    tab.content = content;
+    tab.dirty = true;
+    this.renderTabsBar();
+    this.renderStatus();
+    const cfg = this.host.config;
+    const isLarge = content.length / 1024 > cfg.largeDocThresholdKb;
+    if (isLarge && cfg.previewRefreshMode === 'realtime') {
+      toast('大文档已自动降级为停笔刷新', 'info');
+      this.host.updateConfig({ previewRefreshMode: 'debounce' });
+    }
+    if (cfg.previewRefreshMode === 'manual') return;
+    if (this.debounceTimer !== null) clearTimeout(this.debounceTimer);
+    const delay = isLarge ? Math.max(cfg.previewDebounceMs, 1000) : cfg.previewDebounceMs;
+    if (cfg.previewRefreshMode === 'realtime' && !isLarge) {
+      void this.refreshPreview();
+    } else {
+      this.debounceTimer = window.setTimeout(() => void this.refreshPreview(), delay);
+    }
+  }
+
+  async refreshPreview() {
+    const tab = this.host.activeTab;
+    if (!tab || tab.fileType !== 'markdown') return;
+    try {
+      const parsed = await api.parseMarkdown(tab.content);
+      if (this.host.activeTabId !== tab.id) return;
+      tab.anchors = parsed.anchors;
+      tab.toc = parsed.toc;
+      tab.frontmatter = parsed.frontmatter;
+      this.sync.setAnchors(parsed.anchors);
+      this.tocPanel.setItems(parsed.toc);
+      const sep = Math.max(tab.path?.lastIndexOf('/') ?? -1, tab.path?.lastIndexOf('\\') ?? -1);
+      const baseDir = sep >= 0 ? tab.path!.slice(0, sep) : null;
+      await this.preview.mount(parsed.html, parsed.frontmatter, {
+        baseDir,
+        showGutter: tab.mode === 'split',
+        onJumpToLine: (line) => this.editor?.scrollToLine(line, true),
+      });
+      this.renderStatus();
+    } catch (e) {
+      toast(`解析失败：${String(e)}`, 'error');
+    }
+  }
+
+  private onPreviewClick(e: MouseEvent) {
+    const target = e.target as HTMLElement;
+    const link = target.closest('a');
+    if (!link) return;
+    const href = link.getAttribute('href') ?? '';
+    if (href.startsWith('#')) {
+      e.preventDefault();
+      const id = decodeURIComponent(href.slice(1));
+      const el = document.getElementById(id);
+      if (el) {
+        const line = Number(el.closest('.md-block')?.getAttribute('data-source-line') ?? '0');
+        if (line > 0) this.editor?.scrollToLine(line, true);
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        this.preview.flashBlock(el.closest('.md-block')?.id ?? '');
+      }
+    } else if (href.startsWith('http://') || href.startsWith('https://')) {
+      e.preventDefault();
+      api.openExternal(href).catch(() => {});
+    }
+  }
+
+  private jumpToToc(item: TocItem) {
+    const tab = this.host.activeTab;
+    if (!tab) return;
+    if (tab.mode === 'reading') {
+      const el = document.getElementById(item.anchorId);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (el) this.preview.flashBlock(el.closest('.md-block')?.id ?? '');
+    } else {
+      this.editor?.scrollToLine(item.sourceLine, true);
+      const el = document.getElementById(item.anchorId);
+      if (el) {
+        this.sync.runProgrammatic(() => {
+          this.previewScroll.scrollTop =
+            el.getBoundingClientRect().top - this.previewScroll.getBoundingClientRect().top + this.previewScroll.scrollTop - 12;
+        });
+      }
+    }
+    this.tocPanel.setActive(item.anchorId);
+  }
+
+  private renderStatus() {
+    const tab = this.host.activeTab;
+    clear(this.statusLeft);
+    clear(this.statusRight);
+    if (!tab) {
+      this.statusLeft.append(h('span', { text: t('statusReady') }));
+      return;
+    }
+    const lines = tab.content.split('\n').length;
+    const words = tab.content.trim() ? tab.content.trim().split(/\s+/).length : 0;
+    this.statusLeft.append(
+      h('span', { class: 'status-item', text: `${lines} ${t('lines')}` }),
+      h('span', { class: 'status-item', text: `${words} ${t('words')}` }),
+      h('span', { class: 'status-item', text: `Ln ${tab.cursorLine}` }),
+      h('span', { class: 'status-item', text: tab.dirty ? `● ${t('statusModified')}` : t('statusSaved') }),
+    );
+    this.statusRight.append(
+      h('span', { class: 'status-item', text: `${tab.encoding || 'UTF-8'} · ${tab.eol || 'LF'}` }),
+      h('div', { class: 'sep' }),
+      h('button', {
+        class: `status-btn ${tab.mode === 'reading' ? 'active' : ''}`,
+        text: t('readingMode'),
+        onclick: () => this.setMode('reading'),
+      }),
+      h('button', {
+        class: `status-btn ${tab.mode === 'split' ? 'active' : ''}`,
+        text: t('editMode'),
+        onclick: () => this.setMode('split'),
+      }),
+      h('button', {
+        class: `status-btn ${tab.mode === 'source' ? 'active' : ''}`,
+        text: t('sourceMode'),
+        onclick: () => this.setMode('source'),
+      }),
+      h('div', { class: 'sep' }),
+      h('button', {
+        class: `status-btn ${this.sidebarVisible ? 'active' : ''}`,
+        text: '☰',
+        title: t('toc'),
+        onclick: () => {
+          this.sidebarVisible = !this.sidebarVisible;
+          this.sidebar.classList.toggle('collapsed', !this.sidebarVisible);
+          this.renderStatus();
+        },
+      }),
+      h('button', {
+        class: 'status-btn',
+        text: this.host.config.theme === 'dark' ? '☀' : '☾',
+        title: t('switchTheme'),
+        onclick: () => {
+          const next = this.host.config.theme === 'dark' ? 'light' : 'dark';
+          this.host.updateConfig({ theme: next });
+        },
+      }),
+      h('span', { text: '100%' }),
+      this.zoomSlider,
+    );
+  }
+
+  private setMode(mode: WorkMode) {
+    const tab = this.host.activeTab;
+    if (!tab) return;
+    if (tab.fileType === 'pdf') return;
+    tab.scrollTop = this.editor?.getScrollTop() ?? 0;
+    tab.mode = mode;
+    this.applyMode(mode);
+    if (mode === 'split') void this.refreshPreview();
+    this.renderStatus();
+  }
+
+  private async onFileAction(action: string) {
+    const tab = this.host.activeTab;
+    if (!tab) return;
+    switch (action) {
+      case 'open': {
+        const paths = await pickFiles(true, [{ name: 'Supported', extensions: ['md', 'markdown', 'txt', 'pdf'] }]);
+        for (const p of paths) await this.host.openPath(p);
+        break;
+      }
+      case 'save':
+        await this.host.saveTab(tab);
+        break;
+      case 'saveAs':
+        await this.host.saveTab(tab, true);
+        break;
+      case 'addFolder': {
+        const dir = await pickDirectory();
+        if (dir) {
+          this.sidebarMode = 'tree';
+          this.renderSidebarHead();
+          this.renderSidebarBody();
+          await this.fileTree.load(dir);
+          this.sidebarVisible = true;
+          this.sidebar.classList.remove('collapsed');
+          this.renderStatus();
+        }
+        break;
+      }
+      case 'export': {
+        const choice = await pickExportFormat();
+        if (!choice) return;
+        if (choice.startsWith('typst-')) {
+          if (!tab.path) {
+            toast('使用 Typst 导出前请先保存文档', 'error');
+            return;
+          }
+          // 导出前强制全量刷新，保证内容与磁盘一致
+          if (tab.dirty && !(await this.host.saveTab(tab))) return;
+          await this.refreshPreview();
+        }
+        const sep = Math.max(tab.path?.lastIndexOf('/') ?? -1, tab.path?.lastIndexOf('\\') ?? -1);
+        const source: ExportSource = {
+          path: tab.path ?? '',
+          title: tab.title.replace(/\.(md|markdown|mdown|mkd|txt)$/i, ''),
+          html: this.preview.getCleanHtml(),
+          frontmatter: tab.frontmatter,
+          baseDir: sep >= 0 ? tab.path!.slice(0, sep) : undefined,
+        };
+        await performExport(this.host, source, choice);
+        break;
+      }
+      case 'print': {
+        const doc = await api.exportPdfWebView(tab.title, this.preview.getCleanHtml());
+        const iframe = document.createElement('iframe');
+        iframe.style.display = 'none';
+        iframe.srcdoc = doc;
+        document.body.append(iframe);
+        iframe.onload = () => {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+          setTimeout(() => iframe.remove(), 5000);
+        };
+        break;
+      }
+    }
+  }
+
+  private listenExternalChanges() {
+    listenEvent<{ path: string }>('file-changed-externally', async ({ path }) => {
+      const tab = this.host.tabs.find((x) => x.path === path);
+      if (!tab || tab.dirty) return;
+      const choice = await showDialog(t('externalChange'), path, [
+        { label: t('reload'), value: 'reload', primary: true },
+        { label: t('ignore'), value: 'ignore' },
+      ]);
+      if (choice === 'reload') {
+        const file = await api.readTextFile(path);
+        tab.content = file.content;
+        tab.encoding = file.encoding;
+        tab.eol = file.eol;
+        tab.hasBom = file.hasBom;
+        if (this.host.activeTabId === tab.id) await this.render();
+      }
+    }).then((fn) => { this.unlistenExternal = fn; }).catch(() => {});
+  }
+
+  private listenConfigChanges() {
+    window.addEventListener('rustmd:config-changed', () => {
+      const cfg = this.host.config;
+      this.editor?.setSyntaxHighlight(cfg.editorSyntaxHighlight);
+      this.editor?.setFontSize(cfg.editorFontSize);
+      this.applyZoom(cfg.previewZoom);
+      applyTheme(cfg.theme, cfg.uiFontScale);
+      const themeBtn = this.statusRight.querySelector<HTMLButtonElement>('button[title="切换主题"], button[title="Switch Theme"]');
+      if (themeBtn) themeBtn.textContent = cfg.theme === 'dark' ? '☀' : '☾';
+    });
+  }
+
+  destroy() {
+    this.unlistenExternal?.();
+    this.sync.detach();
+    this.editor?.destroy();
+    this.pdfViewer?.destroy();
+  }
+}

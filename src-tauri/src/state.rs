@@ -1,0 +1,314 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+use tauri::{AppHandle, Manager};
+
+use crate::plugins::manifest::{InstalledPlugins, PluginStatus};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Language {
+    #[default]
+    ZhCn,
+    En,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ThemeMode {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum UiFontScale {
+    Small,
+    #[default]
+    Normal,
+    Large,
+    XLarge,
+    XXLarge,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum WorkMode {
+    #[default]
+    Split,
+    Reading,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum RefreshMode {
+    #[default]
+    Debounce,
+    Realtime,
+    Manual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum PdfEngine {
+    #[default]
+    WebView,
+    Typst,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum WordMode {
+    #[default]
+    Basic,
+    Omml,
+}
+
+/// Typst 默认稳定输出格式（PDF/SVG/PNG）；HTML 实验性不作为默认。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum TypstFormat {
+    #[default]
+    Pdf,
+    Svg,
+    Png,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppConfig {
+    pub language: Language,
+    pub theme: ThemeMode,
+    pub ui_font_scale: UiFontScale,
+    pub default_work_mode: WorkMode,
+    pub show_toc_on_startup: bool,
+    pub editor_syntax_highlight: bool,
+    pub preview_refresh_mode: RefreshMode,
+    pub preview_debounce_ms: u32,
+    pub editor_font_size: u32,
+    pub preview_zoom: f32,
+    pub default_export_dir: Option<String>,
+    pub large_doc_threshold_kb: u32,
+    pub default_pdf_engine: PdfEngine,
+    pub default_word_mode: WordMode,
+    #[serde(default)]
+    pub default_typst_format: TypstFormat,
+    pub plugin_update_channel: UpdateChannel,
+    pub plugin_mirror: Option<String>,
+    pub auto_check_plugin_updates: bool,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            language: Language::ZhCn,
+            theme: ThemeMode::System,
+            ui_font_scale: UiFontScale::Normal,
+            default_work_mode: WorkMode::Split,
+            show_toc_on_startup: true,
+            editor_syntax_highlight: true,
+            preview_refresh_mode: RefreshMode::Debounce,
+            preview_debounce_ms: 800,
+            editor_font_size: 14,
+            preview_zoom: 1.0,
+            default_export_dir: None,
+            large_doc_threshold_kb: 500,
+            default_pdf_engine: PdfEngine::WebView,
+            default_word_mode: WordMode::Basic,
+            default_typst_format: TypstFormat::Pdf,
+            plugin_update_channel: UpdateChannel::Stable,
+            plugin_mirror: None,
+            auto_check_plugin_updates: true,
+        }
+    }
+}
+
+impl AppConfig {
+    pub fn normalize(&mut self) {
+        self.preview_debounce_ms = self.preview_debounce_ms.clamp(200, 3000);
+        self.editor_font_size = self.editor_font_size.clamp(10, 32);
+        if !self.preview_zoom.is_finite() {
+            self.preview_zoom = 1.0;
+        }
+        self.preview_zoom = self.preview_zoom.clamp(0.5, 2.5);
+        self.large_doc_threshold_kb = self.large_doc_threshold_kb.clamp(50, 10_000);
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentFile {
+    pub path: String,
+    pub name: String,
+    pub opened_at: i64,
+    pub size: u64,
+}
+
+pub const MAX_RECENT_FILES: usize = 50;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConvertStatus {
+    Pending,
+    Running,
+    Success,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConvertJob {
+    pub id: String,
+    pub input: String,
+    pub output_dir: String,
+    pub output: Option<String>,
+    pub status: ConvertStatus,
+    pub error: Option<String>,
+}
+
+pub struct AppState {
+    pub config: Arc<RwLock<AppConfig>>,
+    pub recent: Arc<RwLock<Vec<RecentFile>>>,
+    pub installed_plugins: Arc<RwLock<InstalledPlugins>>,
+    pub convert_jobs: Arc<Mutex<HashMap<String, ConvertJob>>>,
+    pub recent_path: Mutex<Option<PathBuf>>,
+    pub plugins_path: Mutex<Option<PathBuf>>,
+    pub initial_path: Mutex<Option<String>>,
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        Self {
+            config: Arc::new(RwLock::new(AppConfig::default())),
+            recent: Arc::new(RwLock::new(Vec::new())),
+            installed_plugins: Arc::new(RwLock::new(InstalledPlugins::default())),
+            convert_jobs: Arc::new(Mutex::new(HashMap::new())),
+            recent_path: Mutex::new(None),
+            plugins_path: Mutex::new(None),
+            initial_path: Mutex::new(None),
+        }
+    }
+
+    pub fn init(&self, app: &AppHandle) -> Result<(), String> {
+        let config_dir = app
+            .path()
+            .app_config_dir()
+            .map_err(|e| format!("config dir: {e}"))?;
+        let data_dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| format!("data dir: {e}"))?;
+        std::fs::create_dir_all(&config_dir).map_err(|e| format!("create config dir: {e}"))?;
+        std::fs::create_dir_all(&data_dir).map_err(|e| format!("create data dir: {e}"))?;
+
+        let config_path = config_dir.join("config.json");
+        {
+            let mut cfg = self.config.write().unwrap();
+            match std::fs::read(&config_path) {
+                Ok(bytes) => match serde_json::from_slice::<AppConfig>(&bytes) {
+                    Ok(mut loaded) => {
+                        loaded.normalize();
+                        *cfg = loaded;
+                    }
+                    Err(_) => {
+                        let _ = std::fs::copy(&config_path, config_dir.join("config.json.bak"));
+                        *cfg = AppConfig::default();
+                        let _ = std::fs::write(&config_path, serde_json::to_vec_pretty(&*cfg).unwrap());
+                    }
+                },
+                Err(_) => {
+                    let _ = std::fs::write(&config_path, serde_json::to_vec_pretty(&*cfg).unwrap());
+                }
+            }
+        }
+
+        let recent_path = config_dir.join("recent.json");
+        *self.recent_path.lock().unwrap() = Some(recent_path.clone());
+        if let Ok(bytes) = std::fs::read(&recent_path) {
+            if let Ok(list) = serde_json::from_slice::<Vec<RecentFile>>(&bytes) {
+                *self.recent.write().unwrap() = list;
+            }
+        }
+
+        let plugins_path = data_dir.join("plugins.json");
+        *self.plugins_path.lock().unwrap() = Some(plugins_path.clone());
+        if let Ok(bytes) = std::fs::read(&plugins_path) {
+            if let Ok(p) = serde_json::from_slice::<InstalledPlugins>(&bytes) {
+                *self.installed_plugins.write().unwrap() = p;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn save_config(&self) -> Result<(), String> {
+        let app_dir = self.recent_path.lock().unwrap().clone();
+        if let Some(dir) = app_dir.as_ref().and_then(|p| p.parent()) {
+            let cfg = self.config.read().unwrap().clone();
+            let bytes = serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?;
+            std::fs::write(dir.join("config.json"), bytes).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn save_recent(&self) -> Result<(), String> {
+        if let Some(path) = self.recent_path.lock().unwrap().clone() {
+            let list = self.recent.read().unwrap().clone();
+            std::fs::write(path, serde_json::to_vec_pretty(&list).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn save_plugins(&self, app: &AppHandle) -> Result<(), String> {
+        let path = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("plugins.json");
+        let data = self.installed_plugins.read().unwrap().clone();
+        std::fs::write(path, serde_json::to_vec_pretty(&data).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn add_recent(&self, path: String, name: String, size: u64) -> Vec<RecentFile> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let mut list = self.recent.write().unwrap();
+        list.retain(|item| item.path != path);
+        list.insert(0, RecentFile { path, name, opened_at: now, size });
+        list.truncate(MAX_RECENT_FILES);
+        let result = list.clone();
+        drop(list);
+        let _ = self.save_recent();
+        result
+    }
+
+    pub fn set_plugin_status(&self, app: &AppHandle, id: &str, status: PluginStatus) {
+        {
+            let mut plugins = self.installed_plugins.write().unwrap();
+            plugins.items.insert(id.to_string(), status);
+        }
+        let _ = self.save_plugins(app);
+    }
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}

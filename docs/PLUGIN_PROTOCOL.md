@@ -1,0 +1,182 @@
+# 插件开发契约（v1 / v2）
+
+> 维护者：影子（Yingzi） · 适用于 `PLUGIN_API_VERSION = 1`、`CONTRACT_VERSION = 2`
+
+rustmd 的重型能力以独立插件（sidecar）形式按需安装，不载入主进程动态库。本文档描述宿主与插件之间的约定，供插件作者与第三方扩展参考。
+
+- **v2（推荐）**：`plugin.json` 声明入口与能力 + JSON lines over stdin/stdout 报告进度与结果。新增插件无需修改宿主命令代码，可通过通用 `invoke_plugin` IPC 调用。
+- **v1（兼容）**：无 `plugin.json` 时回退到 `--input/--output-dir/...` CLI 约定，stdout 输出路径。
+
+## 1.1 v2 统一契约（plugin.json + JSON lines）
+
+插件包根目录放置 `plugin.json`：
+
+```json
+{
+  "protocolVersion": 2,
+  "entry": "bin/typst_export.exe",
+  "capabilities": ["export_typst", "export:pdf", "export:svg", "export:png"],
+  "timeoutSecs": 180,
+  "description": "Typst 排版导出"
+}
+```
+
+- `protocolVersion`：当前宿主支持 `1–2`；`0` 或大于 `2` 将被拒绝。
+- `entry`：相对插件目录的可执行入口（禁止绝对路径、`..`、`\` 与 `.` 段）。
+- `capabilities`：可执行能力列表，`*` 表示全部；宿主据此校验 `action` 是否允许，未声明的能力拒绝执行。
+- `timeoutSecs`：可选，默认 180 秒，上限 900 秒；超时强制结束子进程。
+
+**宿主 → 插件（stdin 单行 JSON）**：
+
+```json
+{
+  "action": "export_typst",
+  "input": "C:/doc/a.md",
+  "outputDir": "C:/doc/out",
+  "format": "pdf",
+  "fontDir": "C:/.../cjk_fonts/0.1.0",
+  "options": { "experimental": false }
+}
+```
+
+`action` 取值：`export_typst`（`typst_export`）、`convert_to_md`（`convert_md`），或自定义插件自行声明的能力名；通用 `invoke_plugin` 命令可将 `action` 直接传给任意已安装插件。
+
+**插件 → 宿主（stdout 逐行 JSON，每行一个消息）**：
+
+```json
+{"kind":"progress","progress":45,"message":"渲染第 2 页"}
+{"kind":"result","output":"C:/doc/out/a.pdf","files":["C:/doc/out/a-1.svg"],"message":"完成"}
+{"kind":"error","message":"字体缺失"}
+```
+
+- `progress`：0–100，宿主发出 `plugin-progress` 与对应 `export-progress` / `convert-progress` 事件。
+- `result`：`output` 为主输出路径，`files` 为附加输出；宿主优先取第一个实际存在的路径。
+- `error`：视为执行失败，消息写入插件 stderr/错误信息。
+- 非 JSON 行作为纯文本 stdout 保留（兼容输出路径的旧写法）。
+
+**通用调用**：前端可通过 `invoke_plugin` IPC 直接调用任意已安装插件，传入 `plugin_id`、`action`、`input`、`output_dir`、`format`、`options`，无需为该插件新增宿主命令。
+
+## 1. 插件包格式
+
+插件包为 `.zip`，根目录（或子目录）必须包含 `manifest.json`，其余为可执行入口与资源文件。
+
+```text
+typst_export.zip
+├── manifest.json
+├── typst_export.exe        # 或 run.bat / run.sh / typst_export
+└── ...                     # 依赖资源
+```
+
+- 清单字段见 `src-tauri/src/plugins/manifest.rs` 的 `PluginManifest`。
+- 包名与安装位置由 `id` + `version` 决定：`<用户数据目录>/plugins/<id>/<version>/`，元数据写入 `<用户数据目录>/plugins.json`。
+- 包内禁止绝对路径与 `..` 路径穿越；安装流程为「下载 `.tmp` → 校验 → 解压临时目录 → 原子重命名 → 更新 `plugins.json`」。
+
+### manifest.json 示例
+
+```json
+{
+  "id": "typst_export",
+  "name": "Typst 排版导出",
+  "description": "一次安装输出 PDF / SVG / PNG；HTML 为实验性。",
+  "category": "export",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "platforms": ["windows", "macos", "linux"],
+  "downloadUrl": "https://.../typst_export.zip",
+  "sizeBytes": 18874368,
+  "installedSizeBytes": 44040192,
+  "sha256": "",
+  "signature": null,
+  "license": "Apache-2.0",
+  "sourceUrl": "https://github.com/typst/typst",
+  "formats": [
+    { "format": "pdf", "experimental": false },
+    { "format": "svg", "experimental": false },
+    { "format": "png", "experimental": false },
+    { "format": "html", "experimental": true }
+  ],
+  "requires": ["cjk_fonts(optional)"]
+}
+```
+
+`formats` 与 `requires`、`publishedAt` 为可选字段（`#[serde(default)]`）。`apiVersion` 必须与宿主 `PLUGIN_API_VERSION` 一致，否则禁止运行并提示更新。
+
+## 2. 安全校验
+
+- 仅允许 HTTPS 下载；下载过程发出 `plugin-progress` 事件。
+- 校验优先级：
+  1. 若调用方提供 `expected_sha256`，必须匹配包体 SHA256；
+  2. 若内置清单为该 `id` 声明了非空 `sha256`，必须以内置清单为准匹配；
+  3. 离线导入同样走上述校验与 `apiVersion` 兼容性检查。
+- 插件以独立进程运行（`run_sidecar`），工作目录为插件安装目录，默认超时 **180 秒**，超时后强制结束子进程。
+- 说明：`manifest.json` 的 `signature` 字段目前为预留（待签名公钥体系落地后启用），当前完整性保障以 SHA256 + 官方清单声明的哈希为准；`plugin.json` 的 `entry`/`protocolVersion` 与 `apiVersion` 会强制校验。
+
+## 3. 可执行入口约定
+
+宿主按以下顺序查找入口文件（取第一个存在者）：
+
+| 插件 | 候选入口 |
+|---|---|
+| `typst_export` | `typst_export.exe` / `typst-export.exe` / `typst_export` / `typst-export` / `run.bat` / `run.sh` |
+| `convert_md` | `convert_md.exe` / `convert-md.exe` / `convert_md` / `convert-md` / `run.bat` / `run.sh` |
+
+入口需可执行并接受下节定义的命令行参数，标准输出用于回传结果路径（可选）。
+
+## 4. sidecar 调用参数
+
+### 4.1 `typst_export` — `export_typst`
+
+```bash
+<entry> --input <markdown绝对路径> --output-dir <输出目录> --format <pdf|svg|png|html> [--font-dir <cjk_fonts目录>]
+```
+
+- `--format`：稳定格式 `pdf` / `svg` / `png`；`html` 为实验性，宿主会在调用前要求用户显式确认，且不会将实验性 HTML 设为默认。
+- `--font-dir`：当 `cjk_fonts` 插件已安装时由宿主自动传入，用于解决 Linux 中文 PDF 方块。
+- **输出约定**（宿主按优先级查找）：
+  - `svg` / `png`：优先 `<输入文件名>.zip`（多页按 Typst 规则打包），其次 `<文件名>.<format>`、`<文件名>-1.<format>`；
+  - `pdf` / `html`：`<文件名>.<format>`；
+  - 兜底：若以上都不存在，则尝试将 stdout 去空白后视为输出文件路径（需实际存在）。
+- 宿主返回 `TypstExportResult { output, format, experimental, isArchive, warning }`，前端据此提示「打开输出目录」或「解压查看」。
+
+### 4.2 `convert_md` — `convert_to_md`
+
+```bash
+<entry> --input <源文件绝对路径> --output-dir <输出目录>
+```
+
+- 输出约定：优先 `<输入文件名（去扩展名）>.md`，否则将 stdout 去空白后视为输出路径（需实际存在）。
+- 批量任务由 `convert/` 串行调度，单文件失败隔离，支持取消、重试与 `convert-progress` 事件。
+
+### 4.3 通用建议
+
+- 插件应把错误详情写到 **stderr**（宿主在失败时会优先返回 stderr），把结果路径写到 **stdout**（可选）。
+- 插件不应常驻；单次调用完成后立即退出，由宿主释放资源。
+- 插件读取输入、写出结果均应使用宿主传入的绝对路径；输出目录可能尚不存在，宿主会预先创建。
+
+## 5. 事件与状态
+
+宿主通过以下事件向前端同步插件状态：
+
+- `plugin-progress`：`{ id, progress }`（下载进度 0–99）
+- `plugin-installed`：`{ id, version }`
+- `plugin-failed`：`{ id, message }`
+- `plugin-uninstalled`：`{ id }`
+
+插件状态持久化在 `plugins.json`，取值包括 `notInstalled / downloading / verifying / installed / updateAvailable / failed / incompatible`。
+
+## 6. IPC 命令速查
+
+| 命令 | 说明 |
+|---|---|
+| `list_plugins` | 合并内置清单与本地状态，返回 `PluginCard[]` |
+| `install_plugin` / `update_plugin` | HTTPS 下载 + 校验 + 原子安装 |
+| `uninstall_plugin` | 清理插件目录与状态，保留用户输出文档 |
+| `import_plugin_package` | 导入本地 `.zip` 离线包（同样校验） |
+| `check_plugin_updates` | 比对已安装版本与内置清单版本 |
+| `export_typst` | 调用 `typst_export`，参数含 `format` 与 `allowExperimental` |
+| `convert_to_md` | 批量转换队列，返回 `ConvertJob[]` |
+| `open_output_dir` | 在系统文件管理器中打开输出文件或目录 |
+
+---
+
+> 当前契约由宿主实现直接定义；后续计划收敛为统一的 `plugin.json` 入口与 JSON 进度协议，以减少新增插件时对宿主代码的改动。欢迎在 Issue 中提出改进建议。

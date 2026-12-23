@@ -1,0 +1,177 @@
+# rustmd
+
+> 本地优先、跨平台、轻量化的 Markdown 编辑预览与多格式转换工作台
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-1.8%2B-orange.svg)](https://www.rust-lang.org/)
+[![Tauri](https://img.shields.io/badge/Tauri-2.x-24c8d8.svg)](https://tauri.app/)
+
+rustmd 以 **纯 `.md` 文件为真相**（Git diff 友好，不采用私有容器格式），复用系统 WebView，主包极简，重型能力插件化，无广告、纯本地运行。
+
+- **技术底座**：Rust + Tauri 2 + 系统 WebView + CodeMirror 6
+- **平台支持**：Windows 10/11（首发完整支持）、macOS、Linux
+- **作者**：影子（Yingzi）
+- **许可证**：[MIT](LICENSE)
+- **仓库**：[GitHub](https://github.com/likangcai/rustmd) · [Gitee 镜像](https://gitee.com/yingzi_shadow/rustmd)
+- **版本规则**：[X.Y.Z 语义化版本与发布流程](docs/VERSIONING.md)
+
+---
+
+## 特性
+
+### 编辑与预览
+- 双击 `.md` / `.markdown` 快速打开，无白屏，支持应用内一键修复文件关联
+- 阅读模式 / 编辑模式（左右分栏） / 源码模式，按标签独立记忆
+- 编辑 ↔ 预览 **按源码行号锚定** 的双向定点跳转，不漂移
+- 目录大纲与 ScrollSpy、多标签页（同路径复用、脏检查）、预览行号边距点击反跳
+- `.txt` 纯文本模式、`.pdf` 只读预览（PDF.js 懒加载）、文件夹单层懒加载文件树
+- 编码探测（`chardetng` + `encoding_rs`），写回保持原编码与原换行，避免整文件 diff 爆炸
+- UTF-8 / GBK / GB18030、CRLF / LF、Windows 长路径与 UNC 安全处理
+- 设置热更新无需重启；三态主题、界面字体五档、预览刷新策略与停笔延迟、大文档自动降级
+
+### 导出与转换
+- **主包内置**：自包含 HTML（图片内联 data URI）、基础 Word（轻量 OOXML）、WebView2 打印 PDF（打印强制浅色）
+- **懒加载增强**：KaTeX 公式、Mermaid 图表、Emoji 短码、YAML frontmatter 键值表
+- **Typst 多格式**（`typst_export` 插件）：PDF / SVG / PNG 稳定开放，多页按 Typst 规则打包 ZIP；HTML 为实验性高级选项
+- **文件转 MD**（`convert_md` 插件）：Word/Excel/PPT/RTF/EPUB/CSV/ODT/HTML/PDF 等批量转换，失败隔离、支持重试
+
+完整设计见 [DESIGN.md](DESIGN.md)，插件契约见 [docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md)。
+
+---
+
+## 主包与插件分层
+
+| 层级 | 能力 | 说明 |
+|---|---|---|
+| 主包内置 | 编辑/预览/双向定位/目录/多标签、TXT/PDF 只读、文件夹树、工作台、自包含 HTML、基础 Word、WebView2 PDF、KaTeX/Mermaid/Emoji 懒加载 | 安装即用，Windows 主包目标 5–12 MB |
+| `typst_export` | PDF / SVG / PNG 稳定，HTML 实验性 | Typst 统一插件，与 `cjk_fonts` 联动解决中文 PDF |
+| `cjk_fonts` | Noto CJK 子集字体 | Linux 中文 PDF 方块修复 |
+| `omml_word` | 原生可编辑 OMML 公式 | 封装 `tex2word-math` |
+| `convert_md` | 文件转 MD 批量队列 | 可扩展笔记格式导入适配器 |
+| `shell_integration` | 右键菜单集成 | 后置可选 |
+
+> **不静默下载大体积插件**：设置页「插件管理」是显式主入口；场景内首次触发仅弹「安装并继续 / 仅打开插件管理 / 取消」提示。
+
+---
+
+## 技术栈
+
+| 层 | 选型 |
+|---|---|
+| 桌面壳 | Rust + Tauri 2 |
+| Markdown | `pulldown-cmark`（CommonMark/GFM + `into_offset_iter()`） |
+| 编码与路径 | `chardetng` + `encoding_rs`、`dunce` |
+| 净化 | `ammonia`（Rust）+ DOMPurify（前端兜底） |
+| 编辑器 | CodeMirror 6 + 常用语言包按需加载 |
+| 前端 | TypeScript + Vite，PDF.js / KaTeX / Mermaid 动态 `import()` |
+
+---
+
+## 安装
+
+### 从安装包
+项目尚未发布正式安装包。可自行构建（见下节），或用已构建的 `src-tauri/target/release/rustmd.exe` 直接运行（Windows）。
+
+> 安装包打包含 NSIS/WiX 工具链，首次构建需能访问 GitHub Releases 下载工具链。
+
+### 从源码构建
+
+**环境要求**
+- Node.js 20+（推荐 24）、npm
+- Rust 稳定版（推荐 1.80+）、Cargo
+- Windows：WebView2 Runtime（Win10/11 多数已预装）+ 构建工具链
+- macOS：Xcode Command Line Tools
+- Linux：WebKitGTK 开发包（如 `libwebkit2gtk-4.1-dev`、`libgtk-3-dev`、`libsoup-3.0-dev`）
+
+```bash
+git clone https://github.com/likangcai/rustmd.git
+# 或国内镜像
+git clone https://gitee.com/yingzi_shadow/rustmd.git
+cd rustmd
+npm install
+npm run tauri:dev      # 开发模式
+npm run tauri:build    # 构建发布版与安装包
+```
+
+仅构建前端或后端：
+
+```bash
+npm run build                       # TypeScript 类型检查 + Vite 构建
+cd src-tauri && cargo test          # Rust 单元测试
+cd src-tauri && cargo build --release
+```
+
+---
+
+## 快捷键
+
+| 功能 | 按键 |
+|---|---|
+| 切换阅读 / 编辑 | `Ctrl/Cmd + E` |
+| 保存 / 另存为 | `Ctrl/Cmd + S` / `Ctrl/Cmd + Shift + S` |
+| 查找 | `Ctrl/Cmd + F` |
+| 聚焦插入工具栏 | `Ctrl/Cmd + T` |
+| 关闭标签 | `Ctrl/Cmd + W`（WebView2 若优先拦截为关闭窗口，可用鼠标中键关闭标签） |
+| 设置 | `Ctrl/Cmd + ,` |
+| 缩放预览 | `Ctrl/Cmd + 滚轮` / `Ctrl ±` / `Ctrl + 0` 复位 |
+| 打开 / 新建 / 打印 | `Ctrl/Cmd + O` / `N` / `P` |
+
+---
+
+## 目录结构
+
+```text
+rustmd/
+├── src-tauri/                 # Rust 宿主主包
+│   ├── Cargo.toml
+│   ├── tauri.conf.json        # 文件关联（含 mimeType）、打包配置
+│   ├── capabilities/          # Tauri 2 最小权限
+│   ├── icons/
+│   └── src/
+│       ├── main.rs / lib.rs / commands.rs / state.rs
+│       ├── md/                # parser、LineIndex、anchor、toc
+│       ├── io/                # encoding、path、watch
+│       ├── export/            # html、pdf_webview、docx_light、typst
+│       ├── convert/           # 队列管理与插件引擎调用
+│       ├── plugins/           # 清单、下载、校验、原子安装、运行隔离
+│       └── platform/          # file_assoc、print、updater
+├── src/                       # 前端 WebView
+│   ├── main.ts / router.ts / host.ts / api.ts / i18n.ts
+│   ├── views/                 # Home / Editor / Convert / Settings
+│   ├── editor/                # CM6、高亮、工具栏、语言包
+│   ├── preview/               # 渲染、懒加载插件、PDF.js
+│   ├── sync/                  # 双向滚动同步与锚点映射
+│   ├── settings/              # 通用、插件管理、快捷键、关于
+│   ├── tree/ · toc/ · theme/
+│   └── style.css
+├── docs/PLUGIN_PROTOCOL.md    # 插件 sidecar 契约
+├── index.html · package.json · vite.config.ts · tsconfig.json
+├── DESIGN.md · CHANGELOG.md · CONTRIBUTING.md · SECURITY.md
+└── LICENSE · README.md
+```
+
+---
+
+## 路线图
+
+1. **阶段 1 · 轻量主包 MVP**：已完成（Tauri 壳、视图状态机、双向定位、编码与路径安全、基础导出）
+2. **阶段 2 · 体验完善**：已完成（工具栏、行号边距、ScrollSpy、懒加载、设置热更新、插件管理框架）
+3. **阶段 3 · 可选增强插件**：接口与 `typst_export` 引擎已就绪，插件实体按需发布
+4. **阶段 4 · 跨平台打磨**：macOS `.dmg` / `Opened` 联调、Linux deb/rpm、i18n 完善、检查更新
+
+详见 [DESIGN.md](DESIGN.md) 第 11 节。
+
+---
+
+## 贡献
+
+欢迎 Issue 与 Pull Request，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [行为准则](CODE_OF_CONDUCT.md)。安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE) 开源。Copyright (c) 2026 影子（Yingzi）。
+
+## 致谢
+
+- [Tauri](https://tauri.app/)、[CodeMirror 6](https://codemirror.net/)、[pulldown-cmark](https://github.com/raphlinus/pulldown-cmark)
+- [Typst](https://typst.app/)、[KaTeX](https://katex.org/)、[Mermaid](https://mermaid.js.org/)、[PDF.js](https://mozilla.github.io/pdf.js/)

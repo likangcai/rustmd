@@ -1,0 +1,13 @@
+# Normalize line endings to LF in the repository across all platforms.
+* text=auto eol=lf
+
+# Binary files
+*.png binary
+*.ico binary
+*.icns binary
+*.exe binary
+*.msi binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary

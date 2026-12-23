@@ -1,0 +1,422 @@
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::convert;
+use crate::export::{docx_light, html as html_export, pdf_webview, typst};
+use crate::io::{encoding, path as path_util, watch};
+use crate::md::parser::{parse_markdown as parse_md, FrontmatterEntry, ParsedDoc};
+use crate::platform::updater::{check_update as check_for_update, UpdateInfo};
+use crate::plugins::manifest::{
+    builtin_catalog, compare_version, current_platform, PluginCard, PluginStatus,
+    PLUGIN_API_VERSION,
+};
+use crate::plugins::{installer, runtime};
+use crate::state::{AppConfig, AppState, ConvertJob, RecentFile};
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub ext: String,
+}
+
+#[tauri::command]
+pub fn read_text_file(path: String) -> Result<encoding::TextFile, String> {
+    encoding::read_text_file(&path)
+}
+
+#[tauri::command]
+pub fn write_text_file(
+    path: String,
+    content: String,
+    encoding: String,
+    eol: String,
+    has_bom: bool,
+) -> Result<(), String> {
+    encoding::write_text_file(&path, &content, &encoding, &eol, has_bom)
+}
+
+#[tauri::command]
+pub fn parse_markdown(source: String) -> Result<ParsedDoc, String> {
+    Ok(parse_md(&source))
+}
+
+#[tauri::command]
+pub fn list_dir(path: String) -> Result<Vec<DirEntry>, String> {
+    let dir = path_util::normalize_path(&path)?;
+    let read = std::fs::read_dir(&dir).map_err(|e| format!("无法读取目录: {e}"))?;
+    let mut entries = Vec::new();
+    for item in read.flatten() {
+        let meta = match item.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let name = item.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        entries.push(DirEntry {
+            path: item.path().to_string_lossy().to_string(),
+            is_dir: meta.is_dir(),
+            size: if meta.is_dir() { 0 } else { meta.len() },
+            ext: path_util::extension_lower(&name),
+            name,
+        });
+    }
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(entries)
+}
+
+#[tauri::command]
+pub fn get_recent_files(state: State<'_, AppState>) -> Vec<RecentFile> {
+    state.recent.read().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn add_recent(state: State<'_, AppState>, path: String, name: String, size: u64) -> Vec<RecentFile> {
+    state.add_recent(path, name, size)
+}
+
+#[tauri::command]
+pub fn remove_recent(state: State<'_, AppState>, path: String) -> Vec<RecentFile> {
+    {
+        let mut list = state.recent.write().unwrap();
+        list.retain(|r| r.path != path);
+    }
+    let _ = state.save_recent();
+    state.recent.read().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn clear_recent(state: State<'_, AppState>) -> Vec<RecentFile> {
+    state.recent.write().unwrap().clear();
+    let _ = state.save_recent();
+    Vec::new()
+}
+
+#[tauri::command]
+pub fn get_config(state: State<'_, AppState>) -> AppConfig {
+    state.config.read().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn update_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    patch: serde_json::Value,
+) -> Result<AppConfig, String> {
+    let cfg = state.config.read().unwrap().clone();
+    let json = serde_json::to_value(&cfg).map_err(|e| e.to_string())?;
+    let mut merged = match json {
+        serde_json::Value::Object(map) => map,
+        _ => return Err("配置格式错误".into()),
+    };
+    if let Some(patch_map) = patch.as_object() {
+        for (k, v) in patch_map {
+            merged.insert(k.clone(), v.clone());
+        }
+    }
+    let updated: AppConfig =
+        serde_json::from_value(serde_json::Value::Object(merged)).map_err(|e| e.to_string())?;
+    let mut updated = updated;
+    updated.normalize();
+    *state.config.write().unwrap() = updated.clone();
+    state.save_config()?;
+    let _ = app.emit("config-changed", &updated);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn register_file_assoc() -> Result<String, String> {
+    crate::platform::file_assoc::register()
+}
+
+#[tauri::command]
+pub fn export_html(
+    title: String,
+    html: String,
+    extra_css: Option<String>,
+    output_path: String,
+    base_dir: Option<String>,
+) -> Result<String, String> {
+    let path = path_util::normalize_path(&output_path)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let doc = html_export::build_self_contained_html(
+        &title,
+        &html,
+        extra_css.as_deref().unwrap_or(""),
+        base_dir.as_deref(),
+    );
+    std::fs::write(&path, doc).map_err(|e| format!("导出 HTML 失败: {e}"))?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+pub fn export_pdf_webview(
+    title: String,
+    html: String,
+    extra_css: Option<String>,
+) -> Result<String, String> {
+    Ok(pdf_webview::build_pdf_print_html(
+        &title,
+        &html,
+        extra_css.as_deref().unwrap_or(""),
+    ))
+}
+
+#[tauri::command]
+pub fn export_docx_light(
+    title: String,
+    html: String,
+    frontmatter: Option<Vec<FrontmatterEntry>>,
+    output_path: String,
+    base_dir: Option<String>,
+) -> Result<String, String> {
+    docx_light::export_docx_light(
+        &title,
+        &html,
+        frontmatter.as_deref().unwrap_or(&[]),
+        &output_path,
+        base_dir.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub fn export_typst(
+    app: AppHandle,
+    input: String,
+    output_dir: String,
+    format: String,
+    allow_experimental: Option<bool>,
+) -> Result<typst::TypstExportResult, String> {
+    typst::export_typst(
+        &app,
+        &input,
+        &output_dir,
+        &format,
+        allow_experimental.unwrap_or(false),
+    )
+}
+
+#[tauri::command]
+pub fn invoke_plugin(
+    app: AppHandle,
+    plugin_id: String,
+    action: String,
+    input: String,
+    output_dir: String,
+    format: Option<String>,
+    options: Option<serde_json::Value>,
+) -> Result<crate::plugins::contract::ContractOutcome, String> {
+    crate::plugins::contract::invoke_plugin(
+        &app,
+        &plugin_id,
+        action,
+        input,
+        output_dir,
+        format,
+        options.unwrap_or(serde_json::Value::Null),
+    )
+}
+
+#[tauri::command]
+pub fn open_output_dir(app: AppHandle, path: String) -> Result<(), String> {
+    let p = path_util::normalize_path(&path)?;
+    app.opener()
+        .open_path(p.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn list_plugins(app: AppHandle) -> Vec<PluginCard> {
+    let state = app.state::<AppState>();
+    let installed = state.installed_plugins.read().unwrap();
+    builtin_catalog()
+        .into_iter()
+        .map(|manifest| {
+            let compatible = manifest.api_version == PLUGIN_API_VERSION
+                && manifest.platforms.iter().any(|p| p == current_platform() || p == "any");
+            let status = if !compatible {
+                PluginStatus::Incompatible {
+                    reason: format!("需要平台 {} / API v{}", manifest.platforms.join(", "), manifest.api_version),
+                }
+            } else {
+                match installed.items.get(&manifest.id) {
+                    Some(PluginStatus::Installed { version, path }) => {
+                        if compare_version(&manifest.version, version).is_gt() {
+                            PluginStatus::UpdateAvailable {
+                                installed: version.clone(),
+                                latest: manifest.version.clone(),
+                            }
+                        } else {
+                            PluginStatus::Installed {
+                                version: version.clone(),
+                                path: path.clone(),
+                            }
+                        }
+                    }
+                    Some(other) => other.clone(),
+                    None => PluginStatus::NotInstalled,
+                }
+            };
+            PluginCard {
+                manifest,
+                status,
+                compatible,
+            }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn install_plugin(app: AppHandle, id: String) -> Result<String, String> {
+    installer::download_and_install(&app, &id)
+}
+
+#[tauri::command]
+pub fn uninstall_plugin(app: AppHandle, id: String) -> Result<String, String> {
+    installer::uninstall(&app, &id)
+}
+
+#[tauri::command]
+pub fn update_plugin(app: AppHandle, id: String) -> Result<String, String> {
+    installer::download_and_install(&app, &id)
+}
+
+#[tauri::command]
+pub fn import_plugin_package(
+    app: AppHandle,
+    package_path: String,
+    expected_sha256: Option<String>,
+) -> Result<String, String> {
+    installer::install_from_package(&app, &package_path, expected_sha256.as_deref())
+}
+
+#[tauri::command]
+pub fn check_plugin_updates(app: AppHandle) -> Vec<(String, String)> {
+    installer::check_updates(&app)
+}
+
+#[tauri::command]
+pub fn convert_to_md(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    inputs: Vec<String>,
+    output_dir: Option<String>,
+) -> Result<Vec<ConvertJob>, String> {
+    convert::enqueue(&app, &state, inputs, output_dir)
+}
+
+#[tauri::command]
+pub fn get_convert_jobs(state: State<'_, AppState>) -> Vec<ConvertJob> {
+    convert::all_jobs(&state)
+}
+
+#[tauri::command]
+pub fn cancel_convert(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<bool, String> {
+    Ok(convert::cancel(&app, &state, &id))
+}
+
+#[tauri::command]
+pub fn retry_convert(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<Option<ConvertJob>, String> {
+    Ok(convert::retry(&app, &state, &id))
+}
+
+#[tauri::command]
+pub fn check_update() -> UpdateInfo {
+    check_for_update()
+}
+
+#[tauri::command]
+pub fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:")) {
+        return Err("仅允许打开 http(s) 或 mailto 链接".into());
+    }
+    app.opener()
+        .open_url(url, None::<String>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn watch_file(app: AppHandle, path: String) -> Result<(), String> {
+    watch::watch_file(app, &path)
+}
+
+#[tauri::command]
+pub fn unwatch_file() {
+    watch::unwatch_file();
+}
+
+#[tauri::command]
+pub fn get_plugin_dir(app: AppHandle, id: String) -> Result<Option<String>, String> {
+    Ok(runtime::active_plugin(&app, &id).map(|(_, p)| p.to_string_lossy().to_string()))
+}
+
+#[tauri::command]
+pub fn read_file_base64(path: String, mime: Option<String>) -> Result<String, String> {
+    let p = path_util::normalize_path(&path)?;
+    let bytes = std::fs::read(&p).map_err(|e| format!("读取文件失败: {e}"))?;
+    let mime = mime.unwrap_or_else(|| {
+        let ext = path_util::extension_lower(&p.to_string_lossy());
+        match ext.as_str() {
+            "png" => "image/png".to_string(),
+            "jpg" | "jpeg" => "image/jpeg".to_string(),
+            "gif" => "image/gif".to_string(),
+            "webp" => "image/webp".to_string(),
+            "svg" => "image/svg+xml".to_string(),
+            "bmp" => "image/bmp".to_string(),
+            "pdf" => "application/pdf".to_string(),
+            _ => "application/octet-stream".to_string(),
+        }
+    });
+    Ok(format!("data:{mime};base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes)))
+}
+
+#[tauri::command]
+pub fn path_exists(path: String) -> bool {
+    path_util::normalize_path(&path)
+        .map(|p| p.exists())
+        .unwrap_or(false)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathInfo {
+    pub exists: bool,
+    pub is_dir: bool,
+    pub size: u64,
+}
+
+#[tauri::command]
+pub fn path_info(path: String) -> PathInfo {
+    match path_util::normalize_path(&path) {
+        Ok(p) => match std::fs::metadata(&p) {
+            Ok(m) => PathInfo { exists: true, is_dir: m.is_dir(), size: m.len() },
+            Err(_) => PathInfo { exists: false, is_dir: false, size: 0 },
+        },
+        Err(_) => PathInfo { exists: false, is_dir: false, size: 0 },
+    }
+}
+
+#[tauri::command]
+pub fn get_initial_path(state: State<'_, AppState>) -> Option<String> {
+    state.initial_path.lock().unwrap().clone()
+}

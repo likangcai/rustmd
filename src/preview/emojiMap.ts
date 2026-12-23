@@ -1,0 +1,15 @@
+export const emojiMap: Record<string, string> = {
+  smile: '😄', grin: '😁', laughing: '😆', joy: '😂', wink: '😉', blush: '😊',
+  heart_eyes: '😍', thinking: '🤔', neutral_face: '😐', expressionless: '😑',
+  cry: '😢', sob: '😭', angry: '😠', rage: '😡', sunglasses: '😎',
+  thumbsup: '👍', '+1': '👍', thumbsdown: '👎', '-1': '👎', clap: '👏',
+  wave: '👋', ok_hand: '👌', pray: '🙏', muscular: '💪', point_right: '👉',
+  heart: '❤️', broken_heart: '💔', sparkles: '✨', star: '⭐', fire: '🔥',
+  tada: '🎉', rocket: '🚀', check: '✅', white_check_mark: '✅', x: '❌',
+  warning: '⚠️', info: 'ℹ️', bulb: '💡', memo: '📝', book: '📖',
+  laptop: '💻', computer: '💻', folder: '📁', file_folder: '📁',
+  calendar: '📅', clock: '🕐', mail: '📧', email: '📧', link: '🔗',
+  lock: '🔒', key: '🔑', gear: '⚙️', coffee: '☕', pizza: '🍕',
+  sun: '☀️', moon: '🌙', cloud: '☁️', rainbow: '🌈',
+  cat: '🐱', dog: '🐶', rocket_ship: '🚀', 100: '💯',
+};
