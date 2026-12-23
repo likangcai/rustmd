@@ -433,27 +433,34 @@ export function buildStaticToc(toc: TocItem[]): string {
 // 面板 UI
 // ---------------------------------------------------------------------------
 
-let openedPanel: HTMLElement | null = null;
+/** 当前打开的所有面板（主菜单 + 二级子菜单 + 拾取面板），统一生命周期。 */
+let openPanels: HTMLElement[] = [];
 const outsideClose = (e: MouseEvent) => {
-  if (openedPanel && !openedPanel.contains(e.target as Node)) closePanel();
+  const target = e.target as Node;
+  if (openPanels.length && !openPanels.some((p) => p.contains(target))) closePanel();
 };
 const escClose = (e: KeyboardEvent) => {
   if (e.key === 'Escape') closePanel();
 };
 
 export function closePanel() {
-  openedPanel?.remove();
-  openedPanel = null;
+  openPanels.forEach((p) => p.remove());
+  openPanels = [];
   document.removeEventListener('click', outsideClose, true);
   document.removeEventListener('keydown', escClose);
 }
 
-function openPanelAt(anchor: HTMLElement, panel: HTMLElement) {
-  closePanel();
-  openedPanel = panel;
+/** 注册面板到打开列表并挂到 body（脱离滚动容器，避免被 overflow 裁剪）。 */
+function registerPanel(panel: HTMLElement) {
+  openPanels.push(panel);
   document.addEventListener('click', outsideClose, true);
   document.addEventListener('keydown', escClose);
   document.body.append(panel);
+}
+
+function openPanelAt(anchor: HTMLElement, panel: HTMLElement) {
+  closePanel();
+  registerPanel(panel);
   const rect = anchor.getBoundingClientRect();
   const pw = panel.offsetWidth;
   panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - pw - 8))}px`;
@@ -511,11 +518,8 @@ function openPickerFor(category: string, ctx: InsertContext) {
     ctx.insert(ch);
     closePanel();
   });
-  // 定位到编辑器光标附近：复用上一次菜单位置不可行，取视口中部偏右
-  openedPanel = panel;
-  document.addEventListener('click', outsideClose, true);
-  document.addEventListener('keydown', escClose);
-  document.body.append(panel);
+  // 居中偏上定位
+  registerPanel(panel);
   panel.style.left = `${Math.max(8, (window.innerWidth - panel.offsetWidth) / 2)}px`;
   panel.style.top = `${Math.max(8, (window.innerHeight - panel.offsetHeight) / 3)}px`;
 }
@@ -534,10 +538,7 @@ function buildMainMenu(ctx: InsertContext, entries: MenuEntry[]): HTMLElement {
           ctx.insert(ch);
           closePanel();
         });
-        openedPanel = picker;
-        document.addEventListener('click', outsideClose, true);
-        document.addEventListener('keydown', escClose);
-        document.body.append(picker);
+        registerPanel(picker);
         const rect = row.getBoundingClientRect();
         picker.style.left = `${Math.max(8, rect.right + 4)}px`;
         picker.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - picker.offsetHeight - 8))}px`;
@@ -561,23 +562,18 @@ function buildMainMenu(ctx: InsertContext, entries: MenuEntry[]): HTMLElement {
         btn.append(h('span', { class: 'insert-label', text: item.label }));
       }
       row.addEventListener('mouseenter', () => {
-        for (const other of menu.querySelectorAll('.insert-submenu')) {
-          (other as HTMLElement).remove();
-        }
-        menu.append(sub);
+        // 二级子菜单挂到 body 层：主菜单是 overflow-y 滚动容器，挂在内部会被裁剪而无法飞出
+        document.querySelectorAll('.insert-submenu').forEach((o) => o.remove());
         const rect = row.getBoundingClientRect();
-        const menuRect = menu.getBoundingClientRect();
-        // 显式二级定位：默认贴主菜单右缘飞出，空间不足时向左翻出（避免静态流内嵌重叠）
-        sub.style.top = `${rect.top - menuRect.top}px`;
         const subW = sub.offsetWidth || 240;
-        const spaceRight = window.innerWidth - menuRect.right;
-        if (spaceRight >= subW + 8) {
-          sub.style.left = `${menuRect.width}px`;
-        } else {
-          sub.style.left = `${-subW - 8}px`;
+        const spaceRight = window.innerWidth - rect.right;
+        sub.style.left = spaceRight >= subW + 8 ? `${rect.right}px` : `${rect.left - subW - 8}px`;
+        sub.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - (sub.offsetHeight || 300) - 8))}px`;
+        if (!openPanels.includes(sub)) {
+          registerPanel(sub);
         }
       });
-      // 鼠标离开主菜单且未进入子菜单时收起子菜单
+      // 鼠标离开行/子菜单 120ms 后仍未悬停则收起
       row.addEventListener('mouseleave', () => {
         window.setTimeout(() => {
           if (!sub.matches(':hover')) sub.remove();
