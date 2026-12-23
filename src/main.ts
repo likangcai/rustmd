@@ -3,7 +3,7 @@ import { api, isTauri, listenEvent } from './api';
 import type { AppHost } from './host';
 import { setLanguage, t } from './i18n';
 import { Router } from './router';
-import { applyTheme, watchSystemTheme } from './theme/theme';
+import { applyTheme, isEffectiveDark, watchSystemTheme } from './theme/theme';
 import type { AppConfig, AppView, DocumentTab, RecentFile } from './types';
 import { h, pickSavePath, showDialog, toast } from './ui';
 import { ConvertView } from './views/ConvertView';
@@ -85,11 +85,23 @@ class App implements AppHost {
     nav.append(
       h('div', { class: 'spacer' }),
       h('span', { class: 'badge', text: 'v0.9.0' }),
-      h('button', { class: 'btn icon ghost', text: '☾', title: t('switchTheme'), onclick: () => {
-        this.updateConfig({ theme: this.config.theme === 'dark' ? 'light' : 'dark' });
-      } }),
+      h('button', {
+        class: 'btn icon ghost theme-toggle',
+        text: '☾',
+        title: t('switchTheme'),
+        onclick: () => {
+          // 按「当前生效主题」取反，确保跟随系统模式下每次点击都有可见变化
+          this.updateConfig({ theme: isEffectiveDark(this.config.theme) ? 'light' : 'dark' });
+        },
+      }),
     );
     return nav;
+  }
+
+  /** 同步顶栏主题切换按钮的图标与当前生效主题一致。 */
+  private updateThemeToggleIcon() {
+    const btn = this.topbar.querySelector<HTMLButtonElement>('.theme-toggle');
+    if (btn) btn.textContent = isEffectiveDark(this.config.theme) ? '☀' : '☾';
   }
 
   private async init() {
@@ -126,6 +138,7 @@ class App implements AppHost {
     setLanguage(this.config.language);
     applyTheme(this.config.theme, this.config.uiFontScale);
     document.documentElement.style.setProperty('--editor-font-size', String(this.config.editorFontSize));
+    this.updateThemeToggleIcon();
     this.renderNav();
   }
 

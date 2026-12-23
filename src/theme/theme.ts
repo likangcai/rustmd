@@ -27,3 +27,8 @@ export function watchSystemTheme(onChange: () => void) {
     });
   }
 }
+
+/** 当前实际生效的主题（跟随系统时取系统主题）。 */
+export function isEffectiveDark(theme: ThemeMode): boolean {
+  return theme === 'dark' || (theme === 'system' && systemDark);
+}

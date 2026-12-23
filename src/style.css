@@ -227,7 +227,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .sidebar-head { height: 36px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px; border-bottom: 1px solid var(--border); }
 .sidebar-head .seg { flex: 1; display: flex; gap: 2px; background: var(--surface-2); border-radius: 6px; padding: 2px; }
 .sidebar-head .seg button { flex: 1; height: 24px; border-radius: 4px; font-size: .82em; color: var(--text-muted); }
-.sidebar-head .seg button.active { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+.sidebar-head .seg button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .sidebar-content { flex: 1; overflow: auto; padding: 8px 0; }
 .toc-item {
   display: block; width: 100%; text-align: left; padding: 5px 12px; font-size: .86em;
@@ -364,7 +364,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .switch.on::after { transform: translateX(17px); }
 .segmented { display: inline-flex; background: var(--surface-2); border-radius: 6px; padding: 2px; gap: 2px; }
 .segmented button { padding: 5px 12px; border-radius: 4px; font-size: .86em; color: var(--text-muted); }
-.segmented button.active { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+/* 选中态使用强调色，保证浅色/深色主题下都清晰可辨 */
+.segmented button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .font-scale-demo { padding: 12px 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); margin-top: 8px; }
 .font-scale-demo .demo-title { font-weight: 600; font-size: 1.15em; }
 .font-scale-demo .demo-body { color: var(--text-muted); margin-top: 4px; font-size: .92em; }
