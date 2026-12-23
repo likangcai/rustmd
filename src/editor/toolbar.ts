@@ -1,25 +1,25 @@
 import { h } from '../ui';
 import { buildInsertButton, buildDropdownButton, type InsertContext, type LeafItem } from './insertMenu';
 
-const CODE_LANGS: { label: string; icon: string; lang: string | null }[] = [
+const CODE_LANGS: { label: string; icon: string; iconBg?: string; iconColor?: string; lang: string | null }[] = [
   { label: '通用代码块', icon: '</>', lang: null },
-  { label: 'JavaScript', icon: 'JS', lang: 'javascript' },
-  { label: 'TypeScript', icon: 'TS', lang: 'typescript' },
-  { label: 'Python', icon: '🐍', lang: 'python' },
+  { label: 'JavaScript', icon: 'JS', iconBg: '#f0db4f', iconColor: '#323330', lang: 'javascript' },
+  { label: 'TypeScript', icon: 'TS', iconBg: '#3178c6', lang: 'typescript' },
+  { label: 'Python', icon: 'PY', iconBg: '#3776ab', lang: 'python' },
   { label: 'SQL', icon: '🗄', lang: 'sql' },
   { label: 'Shell / Bash', icon: '❯', lang: 'bash' },
   { label: '终端', icon: '🖥', lang: 'console' },
-  { label: 'CSS', icon: '🎨', lang: 'css' },
-  { label: 'HTML', icon: '🌐', lang: 'html' },
-  { label: 'JSON', icon: 'JSON', lang: 'json' },
-  { label: 'YAML', icon: 'YML', lang: 'yaml' },
-  { label: 'XML', icon: 'XML', lang: 'xml' },
+  { label: 'CSS', icon: 'CSS', iconBg: '#264de4', lang: 'css' },
+  { label: 'HTML', icon: 'HTML', iconBg: '#e34c26', lang: 'html' },
+  { label: 'JSON', icon: '{ }', iconBg: '#8bc34a', iconColor: '#1e3a1e', lang: 'json' },
+  { label: 'YAML', icon: 'YML', iconBg: '#cb171e', lang: 'yaml' },
+  { label: 'XML', icon: 'XML', iconBg: '#0060ac', lang: 'xml' },
   { label: 'Rust', icon: '⚙', lang: 'rust' },
-  { label: 'Go', icon: '🦦', lang: 'go' },
-  { label: 'C / C++', icon: 'C++', lang: 'cpp' },
-  { label: 'C#', icon: 'C#', lang: 'csharp' },
+  { label: 'Go', icon: 'GO', iconBg: '#00add8', lang: 'go' },
+  { label: 'C / C++', icon: 'C++', iconBg: '#00599c', lang: 'cpp' },
+  { label: 'C#', icon: 'C#', iconBg: '#68217a', lang: 'csharp' },
   { label: 'Java', icon: '☕', lang: 'java' },
-  { label: 'PHP', icon: 'PHP', lang: 'php' },
+  { label: 'PHP', icon: 'php', iconBg: '#777bb3', lang: 'php' },
 ];
 
 export function buildToolbar(getCtx: () => InsertContext | null): HTMLElement {
