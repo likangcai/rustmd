@@ -55,6 +55,24 @@ rustmd 以 **纯 `.md` 文件为真相**（Git diff 友好，不采用私有容�
 
 ---
 
+## 插件
+
+内置插件本体位于 [`plugins/`](plugins/) 目录（`convert-md` / `typst-export` / `shell-integration`），均为符合 v2 契约的独立 sidecar 程序。官方清单（`builtin_catalog`）已写入三款插件的 SHA256 与体积。
+
+**重新打包与发布流程**：
+
+```bash
+node plugins/pack.mjs      # 清理旧 zip → cargo build → 打包 → 输出新 sha256/体积
+```
+
+1. 按 pack 输出更新 `src-tauri/src/plugins/manifest.rs` 的 `builtin_catalog`（`sha256` / `size_bytes`）——**zip 重新生成后因时间戳元数据哈希必然变化，不同步会导致在线安装被哈希校验拒绝**；
+2. `cargo test --lib` 验证后提交；
+3. 上传覆盖 GitHub Releases `plugins` 标签资产（网页删除重传，或 `gh release upload plugins "plugins/dist/*.zip" --clobber`）。
+
+详见 [docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md) 第 5 节。
+
+---
+
 ## 技术栈
 
 | 层 | 选型 |
