@@ -231,7 +231,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .toolbar .tool-btn:hover { background: var(--surface-hover); color: var(--text); }
 .toolbar .tool-btn.active { background: var(--accent-soft); color: var(--accent); }
 
-.editor-body { flex: 1; display: flex; min-height: 0; }
+.editor-body { flex: 1; display: flex; min-height: 0; min-width: 0; overflow: hidden; }
 .sidebar-panel {
   width: 232px; flex: none; background: var(--surface); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
@@ -268,7 +268,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .editor-host { flex: 1; min-height: 0; overflow: hidden; }
 .editor-host .cm-editor { height: 100%; font-size: calc(var(--editor-font-size, 14px) * 1px); }
 .editor-host .cm-editor.cm-focused { outline: none; }
-.editor-host .cm-scroller { font-family: var(--font-mono); line-height: 1.65; overscroll-behavior: contain; }
+.editor-host .cm-scroller { font-family: var(--font-mono); line-height: 1.65; overscroll-behavior: contain; overflow: auto; }
 /* 可拖拽分栏分隔条：hover/拖动时高亮，仅在 split 模式显示 */
 .pane-splitter { width: 6px; flex: none; cursor: col-resize; border-left: 1px solid var(--border); transition: background .12s ease; }
 .pane-splitter:hover { background: var(--accent-soft); }

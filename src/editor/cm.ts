@@ -52,7 +52,7 @@ export class CodeEditor {
     host: HTMLElement,
     content: string,
     private callbacks: CodeEditorCallbacks = {},
-    options: { syntaxHighlight?: boolean; fontSize?: number; readOnly?: boolean; plainText?: boolean } = {},
+    options: { syntaxHighlight?: boolean; fontSize?: number; readOnly?: boolean; plainText?: boolean; lineWrap?: boolean } = {},
   ) {
     const state = EditorState.create({
       doc: content,
@@ -64,6 +64,8 @@ export class CodeEditor {
         history(),
         bracketMatching(),
         highlightSelectionMatches(),
+        // Markdown 自动换行：长行不再横向无限延伸撑破布局
+        ...(options.lineWrap ? [EditorView.lineWrapping] : []),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
         syntaxHighlighting(highlightStyle),
         this.syntaxComp.of(
