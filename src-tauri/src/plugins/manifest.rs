@@ -99,6 +99,27 @@ pub struct PluginCard {
     pub compatible: bool,
 }
 
+/// 官方 Gitee 镜像仓库（与 GitHub 仓库同名同 tag，资产文件名一致）。
+pub const GITEE_RELEASE_BASE: &str = "https://gitee.com/yingzi_shadow/rustmd/releases/download/plugins";
+
+/// 插件下载源候选（按优先级）：自定义镜像（若配置）→ GitHub 官方源 → Gitee 镜像回退。
+/// 资产文件名在三处仓库中保持一致，均为扁平命名（如 `typst-export-v0.1.1-typst_export.zip`）。
+pub fn download_url_candidates(mirror: Option<&str>, manifest: &PluginManifest) -> Vec<String> {
+    let file = manifest.download_url.rsplit('/').next().unwrap_or("");
+    let mut urls = Vec::new();
+    if let Some(m) = mirror {
+        let m = m.trim().trim_end_matches('/');
+        if m.starts_with("https://") && !file.is_empty() {
+            urls.push(format!("{m}/{file}"));
+        }
+    }
+    if !file.is_empty() {
+        urls.push(manifest.download_url.clone());
+        urls.push(format!("{GITEE_RELEASE_BASE}/{file}"));
+    }
+    urls
+}
+
 pub fn builtin_catalog() -> Vec<PluginManifest> {
     let base = "https://github.com/likangcai/rustmd/releases/download/plugins";
     vec![
@@ -111,7 +132,7 @@ pub fn builtin_catalog() -> Vec<PluginManifest> {
             version: "0.1.1".into(),
             api_version: PLUGIN_API_VERSION,
             platforms: vec!["windows".into()],
-            download_url: format!("{base}/typst-export-v0.1.1/typst_export.zip"),
+            download_url: format!("{base}/typst-export-v0.1.1-typst_export.zip"),
             size_bytes: 291_139,
             installed_size_bytes: 543 * 1024,
             sha256: "644c7954159769e144f049b51dcf88c77c90db36b315bc41ab4b8fe9bd385c48".into(),
@@ -135,7 +156,7 @@ pub fn builtin_catalog() -> Vec<PluginManifest> {
             version: "0.1.0".into(),
             api_version: PLUGIN_API_VERSION,
             platforms: vec!["windows".into(), "macos".into(), "linux".into()],
-            download_url: format!("{base}/cjk-fonts-v0.1.0/cjk_fonts.zip"),
+            download_url: format!("{base}/cjk-fonts-v0.1.0-cjk_fonts.zip"),
             size_bytes: 12 * 1024 * 1024,
             installed_size_bytes: 24 * 1024 * 1024,
             sha256: String::new(),
@@ -154,7 +175,7 @@ pub fn builtin_catalog() -> Vec<PluginManifest> {
             version: "0.1.0".into(),
             api_version: PLUGIN_API_VERSION,
             platforms: vec!["windows".into(), "macos".into(), "linux".into()],
-            download_url: format!("{base}/omml-word-v0.1.0/omml_word.zip"),
+            download_url: format!("{base}/omml-word-v0.1.0-omml_word.zip"),
             size_bytes: 6 * 1024 * 1024,
             installed_size_bytes: 15 * 1024 * 1024,
             sha256: String::new(),
@@ -173,7 +194,7 @@ pub fn builtin_catalog() -> Vec<PluginManifest> {
             version: "0.1.1".into(),
             api_version: PLUGIN_API_VERSION,
             platforms: vec!["windows".into()],
-            download_url: format!("{base}/convert-md-v0.1.1/convert_md.zip"),
+            download_url: format!("{base}/convert-md-v0.1.1-convert_md.zip"),
             size_bytes: 261_874,
             installed_size_bytes: 480 * 1024,
             sha256: "0777d455ee483996e9f18e165bc57f1e7d01dbc8df8a5cf466ffb32320f88145".into(),
@@ -192,7 +213,7 @@ pub fn builtin_catalog() -> Vec<PluginManifest> {
             version: "0.1.1".into(),
             api_version: PLUGIN_API_VERSION,
             platforms: vec!["windows".into()],
-            download_url: format!("{base}/shell-integration-v0.1.1/shell_integration.zip"),
+            download_url: format!("{base}/shell-integration-v0.1.1-shell_integration.zip"),
             size_bytes: 163_436,
             installed_size_bytes: 313 * 1024,
             sha256: "834be3fb8a70b0c5a5285106352d2463b3f6c8b85fc7932c38591102ce1563ac".into(),

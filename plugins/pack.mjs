@@ -87,7 +87,8 @@ for (const p of PLUGINS) {
     version: p.version,
     apiVersion: API_VERSION,
     platforms: p.platforms,
-    downloadUrl: `https://github.com/likangcai/rustmd/releases/download/plugins/${p.zipName}`,
+    // GitHub Release 资产为扁平命名，不允许子目录：zipName 中的 / 打包时替换为 -
+    downloadUrl: `https://github.com/likangcai/rustmd/releases/download/plugins/${p.zipName.replace('/', '-')}`,
     sizeBytes: exeSize,
     installedSizeBytes: exeSize,
     sha256: '',

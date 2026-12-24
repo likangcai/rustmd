@@ -104,6 +104,7 @@ typst_export.zip
 ## 2. 安全校验
 
 - 仅允许 HTTPS 下载；下载过程发出 `plugin-progress` 事件。
+- **多源回退下载**：在线安装按候选源依次尝试——① 自定义镜像（设置 `plugin_mirror`，可选）→ ② GitHub 官方源 → ③ Gitee 镜像（`gitee.com/yingzi_shadow/rustmd`，tag 与资产文件名与 GitHub 一致）。任一源返回 2xx 即采用；某源 404/网络错误自动尝试下一源，全部失败才提示使用离线包导入。
 - 校验优先级：
   1. 若调用方提供 `expected_sha256`，必须匹配包体 SHA256；
   2. 若内置清单为该 `id` 声明了非空 `sha256`，必须以内置清单为准匹配；
@@ -201,6 +202,7 @@ node plugins/pack.mjs          # 清理旧 zip → cargo build → 打包 → �
 1. **同步官方清单（关键）**：zip 重新生成后因时间戳元数据，SHA256 必然变化——必须按 pack 脚本输出更新 `src-tauri/src/plugins/manifest.rs` 的 `builtin_catalog`（`sha256` 与 `size_bytes`），否则在线安装会被官方哈希校验拒绝；
 2. `cargo test --lib` 验证后提交；
 3. 将 `plugins/dist/` 下全部 zip 上传覆盖 GitHub Releases（tag 必须为 `plugins`）：网页删除旧资产重传，或 `gh release upload plugins "plugins/dist/*.zip" --clobber`；
+   **资产命名必须扁平**：GitHub Release 资产不支持子目录，`download_url` 与 zip 文件名逐一对应（如 `releases/download/plugins/typst-export-v0.1.1-typst_export.zip`），任何 `子目录/文件名` 形式的 URL 在线安装必报 404；
 4. 重新构建主程序后，插件管理页即可在线安装（官方清单哈希校验自动启用）。
 
 **重新打包前清理**：`plugins/dist/` 由 pack 脚本自动重建；如需彻底清理 Rust 构建缓存，在各插件目录执行 `cargo clean`（代价为下次全量重编）。主程序安装包（NSIS/MSI）位于 `src-tauri/target/release/bundle/`，删除该目录即可清除安装包历史。

@@ -4,8 +4,8 @@ use std::path::Path;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::plugins::manifest::{
-    builtin_catalog, compare_version, current_platform, PluginManifest, PluginStatus,
-    PLUGIN_API_VERSION,
+    builtin_catalog, compare_version, current_platform, download_url_candidates, PluginManifest,
+    PluginStatus, PLUGIN_API_VERSION,
 };
 use crate::plugins::runtime;
 
@@ -173,22 +173,40 @@ pub fn download_and_install(app: &AppHandle, id: &str) -> Result<String, String>
     state.set_plugin_status(app, id, PluginStatus::Downloading { progress: 0 });
 
     let result = (|| -> Result<String, String> {
-        let mut resp = ureq::get(&manifest.download_url)
-            .config()
-            .timeout_global(Some(std::time::Duration::from_secs(120)))
-            .build()
-            .call()
-            .map_err(|e| match e {
-                // 404：插件包尚未发布（官方清单占位地址），引导使用离线包导入
-                ureq::Error::StatusCode(404) => {
-                    "插件包尚未发布（HTTP 404）：请使用插件管理页「导入离线包」导入本地插件包，或等待官方发布后重试".into()
+        // 多源下载：自定义镜像（若配置）→ GitHub 官方源 → Gitee 镜像回退，
+        // 任一源返回 2xx 即采用；404/网络错误自动尝试下一源
+        let mirror = state.config.read().unwrap().plugin_mirror.clone();
+        let candidates = download_url_candidates(mirror.as_deref(), &manifest);
+        let mut last_err = String::new();
+        let mut resp = None;
+        for url in &candidates {
+            match ureq::get(url)
+                .config()
+                .timeout_global(Some(std::time::Duration::from_secs(120)))
+                .build()
+                .call()
+            {
+                Ok(r) if r.status().is_success() => {
+                    resp = Some(r);
+                    break;
                 }
-                ureq::Error::StatusCode(code) => format!("下载失败：HTTP {code}（请检查网络或使用离线包）"),
-                other => format!("下载失败（请检查网络或使用离线包）: {other}"),
-            })?;
-        if !resp.status().is_success() {
-            return Err(format!("下载失败: HTTP {}", resp.status()));
+                Ok(r) => {
+                    last_err = format!("{url} -> HTTP {}", r.status());
+                }
+                // 404：该源没有此插件包（未发布或仓库未公开），换下一源
+                Err(ureq::Error::StatusCode(404)) => {
+                    last_err = format!("{url} -> HTTP 404");
+                }
+                Err(e) => {
+                    last_err = format!("{url} -> {e}");
+                }
+            }
         }
+        let mut resp = resp.ok_or_else(|| {
+            format!(
+                "全部下载源均失败（{last_err}）：请使用插件管理页「导入离线包」导入本地插件包，或检查网络后重试"
+            )
+        })?;
         let tmp = std::env::temp_dir().join(format!("rustmd-plugin-{id}.tmp"));
         let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
         let mut buf = [0u8; 32 * 1024];
@@ -458,5 +476,42 @@ mod manifest_shape_tests {
             Err(e) => e.to_string(),
         };
         assert!(err.contains("sizeBytes"), "错误信息应指向缺失字段: {err}");
+    }
+
+    #[test]
+    fn download_url_candidates_order_and_fallback() {
+        use crate::plugins::manifest::download_url_candidates;
+        let manifest: PluginManifest = serde_json::from_str(
+            r#"{
+          "id": "demo",
+          "name": "Demo",
+          "description": "desc",
+          "category": "export",
+          "version": "0.1.0",
+          "apiVersion": 1,
+          "platforms": ["windows"],
+          "downloadUrl": "https://example.com/p.zip",
+          "sizeBytes": 1,
+          "installedSizeBytes": 1,
+          "sha256": "",
+          "license": "MIT"
+        }"#,
+        )
+        .unwrap();
+        // 自定义镜像优先，其次官方 GitHub 源，最后 Gitee 镜像回退
+        let urls = download_url_candidates(
+            Some("https://mirror.example.com/plugins"),
+            &manifest,
+        );
+        assert_eq!(urls.len(), 3);
+        assert_eq!(urls[0], "https://mirror.example.com/plugins/p.zip");
+        assert_eq!(urls[1], "https://example.com/p.zip");
+        assert!(urls[2].starts_with("https://gitee.com/yingzi_shadow/rustmd/releases/download/plugins/p.zip"));
+        // 未配置镜像时只有官方源 + Gitee 回退
+        let urls = download_url_candidates(None, &manifest);
+        assert_eq!(urls.len(), 2);
+        // 非法镜像（非 HTTPS）被丢弃
+        let urls = download_url_candidates(Some("http://insecure"), &manifest);
+        assert_eq!(urls.len(), 2);
     }
 }
