@@ -237,8 +237,22 @@ typst_export.zip
 
 ```bash
 node plugins/pack.mjs          # 清理旧 zip → cargo build → 打包 → 输出新 sha256/体积
+node plugins/pack.mjs --skip-build   # 跳过 cargo build，仅重打包（调清单后快速验证）
 # 产物在 plugins/dist/*.zip
 ```
+
+**命令速查**：
+
+| 场景 | 命令 |
+|---|---|
+| 打包官方插件（当前平台） | `node plugins/pack.mjs` |
+| 仅重打包（改清单后验证） | `node plugins/pack.mjs --skip-build` |
+| 单插件构建调试 | `cd plugins/<crate> && cargo build --release` |
+| 插件单测 | `cd plugins/<crate> && cargo test` |
+| 主程序单测 | `cd src-tauri && cargo test --lib` |
+| 三平台 CI 打包 | 推送 tag `plugins` 或在 Actions 手动触发（`.github/workflows/plugins.yml`） |
+
+社区插件的打包命令见聚合仓库 `rustmd-community-plugins` 的 README（同款 pack 脚本，输出多平台 `index.json`）。
 
 1. **同步官方清单（关键）**：zip 重新生成后因时间戳元数据，SHA256 必然变化——必须按 pack 脚本输出更新 `src-tauri/src/plugins/manifest.rs` 的 `builtin_catalog`（`sha256` 与 `size_bytes`），否则在线安装会被官方哈希校验拒绝；
 2. `cargo test --lib` 验证后提交；

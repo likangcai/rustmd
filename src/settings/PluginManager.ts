@@ -1,7 +1,7 @@
 import { api } from '../api';
 import { t } from '../i18n';
 import type { PluginCard } from '../types';
-import { formatSize, h, pickFiles, showDialog, toast } from '../ui';
+import { formatSize, h, pickFiles, showDialog, showInputDialog, toast } from '../ui';
 
 type SourceFilter = 'all' | 'official' | 'community' | 'installed';
 
@@ -87,10 +87,31 @@ export class PluginManager {
   }
 
   private async addSource() {
-    const input = window.prompt('输入社区插件源的 index.json 地址（仅 HTTPS）');
-    if (!input) return;
+    // 应用内输入对话框替代 window.prompt，支持回车确认与 Esc 取消
+    const url = await showInputDialog(
+      '添加社区插件源',
+      '输入社区插件源的 index.json 地址（仅 HTTPS）',
+      'https://example.com/rustmd-plugins/…/index.json',
+      '下一步',
+    );
+    if (!url) return;
     try {
-      await api.addPluginSource(input.trim());
+      // 先抓取预览源元信息，确认页展示清楚再添加
+      const preview = await api.previewPluginSource(url);
+      const info = [
+        `名称：${preview.name}`,
+        `来源 ID：${preview.sourceId}`,
+        `插件数量：${preview.plugins.length}`,
+        preview.homepage ? `主页：${preview.homepage}` : null,
+      ]
+        .filter(Boolean)
+        .join('\n');
+      const choice = await showDialog('添加社区插件源', `地址：${url}\n\n${info}\n\n确认添加该来源？社区插件由第三方提供，安装时将执行完整性校验。`, [
+        { label: '确认添加', value: 'yes', primary: true },
+        { label: t('cancel'), value: 'cancel' },
+      ]);
+      if (choice !== 'yes') return;
+      await api.addPluginSource(url);
       toast('社区源已添加', 'success');
     } catch (e) {
       toast(String(e), 'error');

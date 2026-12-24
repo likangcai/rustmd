@@ -58,6 +58,8 @@ export const api = {
   listPluginSources: () => invoke<string[]>('list_plugin_sources'),
   addPluginSource: (url: string) => invoke<void>('add_plugin_source', { url }),
   removePluginSource: (url: string) => invoke<void>('remove_plugin_source', { url }),
+  previewPluginSource: (url: string) =>
+    invoke<{ sourceId: string; name: string; homepage: string | null; plugins: { id: string; name: string; version: string }[] }>('preview_plugin_source', { url }),
   pluginOfflineUrls: (id: string) => invoke<string[]>('plugin_offline_urls', { id }),
   installPlugin: (id: string) => invoke<string>('install_plugin', { id }),
   uninstallPlugin: (id: string) => invoke<string>('uninstall_plugin', { id }),

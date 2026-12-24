@@ -166,23 +166,42 @@ pub fn install_from_package(
     Ok(format!("{} v{} 安装成功", manifest.name, manifest.version))
 }
 
-/// 官方清单 + 各社区源动态合并。社区源拉取失败时跳过（不影响官方源可用性）。
-pub fn plugin_catalog_with_sources(sources: &[String]) -> Vec<PluginManifest> {
+/// 官方清单 + 各社区源动态合并（同 id 冲突策略：官方优先，社区同 id 条目跳过并告警）。
+/// 社区源拉取失败时跳过该源（不影响官方源可用性）。
+/// 返回 (合并目录, 告警信息列表)。
+pub fn plugin_catalog_with_sources(sources: &[String]) -> (Vec<PluginManifest>, Vec<String>) {
     let mut all = builtin_catalog();
+    let official_ids: std::collections::HashSet<String> =
+        all.iter().map(|m| m.id.clone()).collect();
+    let mut warnings = Vec::new();
     for url in sources {
         match PluginSourceIndex::fetch(url) {
-            Ok(idx) => all.extend(idx.plugins),
-            Err(e) => eprintln!("社区源 {url} 拉取失败: {e}"),
+            Ok(idx) => {
+                for m in idx.plugins {
+                    if official_ids.contains(&m.id) {
+                        warnings.push(format!(
+                            "社区源 {url} 的插件 {} 与官方插件 id 冲突，已跳过",
+                            m.id
+                        ));
+                        continue;
+                    }
+                    all.push(m);
+                }
+            }
+            Err(e) => {
+                warnings.push(format!("社区源 {url} 拉取失败: {e}"));
+                eprintln!("社区源 {url} 拉取失败: {e}");
+            }
         }
     }
-    all
+    (all, warnings)
 }
 
 pub fn download_and_install(app: &AppHandle, id: &str) -> Result<String, String> {
     let state = app.state::<crate::state::AppState>();
     // 官方清单 + 社区源动态合并（社区源拉取失败时跳过，不影响官方源安装）
     let sources: Vec<String> = state.config.read().unwrap().community_sources.clone();
-    let catalog = plugin_catalog_with_sources(&sources);
+    let (catalog, _warnings) = state.merged_plugin_catalog(&sources);
     let manifest = find_manifest(&catalog, id)?;
     // 社区插件必须提供 SHA256 才允许在线安装（离线导入同样走哈希校验）
     if manifest.source.is_some() && manifest.sha256.is_empty() {
@@ -295,7 +314,13 @@ pub fn uninstall(app: &AppHandle, id: &str) -> Result<String, String> {
 
 pub fn check_updates(app: &AppHandle) -> Vec<(String, String)> {
     let mut updates = Vec::new();
-    let catalog = builtin_catalog();
+    // 官方清单 + 社区源动态合并（官方优先），社区插件同样参与更新检测
+    let state = app.state::<crate::state::AppState>();
+    let sources: Vec<String> = state.config.read().unwrap().community_sources.clone();
+    let (catalog, warnings) = state.merged_plugin_catalog(&sources);
+    for w in &warnings {
+        eprintln!("{w}");
+    }
     for item in &catalog {
         if let Some(installed) = runtime::installed_version(app, &item.id) {
             if compare_version(&item.version, &installed).is_gt() {

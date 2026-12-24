@@ -10,6 +10,8 @@ export class FileTree {
   private expanded = new Set<string>();
   private rootPath = '';
   private parentPath: string | null = null;
+  /** 渲染代数：每次 render 递增；异步渲染过程中若代数已过期则放弃，防止并发渲染交错追加出重复条目 */
+  private renderGen = 0;
 
   constructor(
     private onOpenFile: (path: string) => void,
@@ -54,6 +56,7 @@ export class FileTree {
   }
 
   private async render() {
+    const gen = ++this.renderGen;
     this.element.replaceChildren();
     if (!this.rootPath) return;
     if (this.hasParent()) {
@@ -68,13 +71,15 @@ export class FileTree {
       );
       this.element.append(upBtn);
     }
-    await this.renderLevel(this.rootPath, 0);
+    await this.renderLevel(this.rootPath, 0, gen);
   }
 
-  private async renderLevel(dir: string, depth: number) {
+  private async renderLevel(dir: string, depth: number, gen: number) {
     try {
       const entries = await api.listDir(dir);
+      if (gen !== this.renderGen) return; // 已被更新的渲染取代，放弃本次结果
       for (const entry of entries) {
+        if (gen !== this.renderGen) return;
         const row = h('button', {
           class: 'tree-item',
           style: `padding-left: ${10 + depth * 14}px`,
@@ -94,11 +99,14 @@ export class FileTree {
         );
         this.element.append(row);
         if (entry.isDir && this.expanded.has(entry.path)) {
-          await this.renderLevel(entry.path, depth + 1);
+          await this.renderLevel(entry.path, depth + 1, gen);
+          if (gen !== this.renderGen) return;
         }
       }
     } catch (e) {
-      this.element.append(h('div', { class: 'empty-state', text: `读取目录失败: ${String(e)}` }));
+      if (gen === this.renderGen) {
+        this.element.append(h('div', { class: 'empty-state', text: `读取目录失败: ${String(e)}` }));
+      }
     }
   }
 }

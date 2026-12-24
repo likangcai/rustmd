@@ -67,6 +67,7 @@ pub fn run() {
             commands::list_plugin_sources,
             commands::add_plugin_source,
             commands::remove_plugin_source,
+            commands::preview_plugin_source,
             commands::plugin_offline_urls,
             commands::list_plugin_sources,
             commands::add_plugin_source,

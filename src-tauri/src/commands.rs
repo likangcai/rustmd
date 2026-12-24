@@ -282,14 +282,11 @@ pub fn open_output_dir(app: AppHandle, path: String) -> Result<(), String> {
 pub async fn list_plugins(app: AppHandle) -> Vec<PluginCard> {
     let state = app.state::<AppState>();
     let installed = state.installed_plugins.read().unwrap();
-    // 官方清单 + 社区源动态合并（社区源拉取失败时跳过）
+    // 官方清单 + 社区源动态合并（官方优先，同 id 社区条目跳过；拉取失败的源跳过）
     let sources: Vec<String> = state.config.read().unwrap().community_sources.clone();
-    let mut all = builtin_catalog();
-    for url in &sources {
-        match PluginSourceIndex::fetch(url) {
-            Ok(idx) => all.extend(idx.plugins),
-            Err(e) => eprintln!("社区源 {url} 拉取失败: {e}"),
-        }
+    let (all, warnings) = state.merged_plugin_catalog(&sources);
+    for w in &warnings {
+        eprintln!("{w}");
     }
     group_latest(all)
         .into_iter()
@@ -343,6 +340,12 @@ pub fn list_plugin_sources(state: State<'_, AppState>) -> Vec<String> {
     state.config.read().unwrap().community_sources.clone()
 }
 
+/// 预览社区插件源：抓取并返回清单元信息（不持久化），供「添加源确认页」展示。
+#[tauri::command]
+pub async fn preview_plugin_source(url: String) -> Result<PluginSourceIndex, String> {
+    PluginSourceIndex::fetch(url.trim())
+}
+
 /// 添加社区插件源：先抓取验证可达与格式合法，再持久化。
 #[tauri::command]
 pub async fn add_plugin_source(
@@ -389,10 +392,17 @@ pub fn remove_plugin_source(state: State<'_, AppState>, url: String) -> Result<(
     Ok(())
 }
 
-/// 指定插件的离线包候选下载地址（GitHub → Gitee），前端引导用户手动下载后离线导入。
+/// 指定插件的离线包候选下载地址（镜像 → 官方/社区源 → Gitee），前端引导用户手动下载后离线导入。
+/// 官方与社区插件均支持；社区插件的地址从其清单 downloadUrl 推导。
 #[tauri::command]
-pub fn plugin_offline_urls(id: String) -> Result<Vec<String>, String> {
-    let m = builtin_catalog()
+pub async fn plugin_offline_urls(app: AppHandle, id: String) -> Result<Vec<String>, String> {
+    let state = app.state::<AppState>();
+    let sources: Vec<String> = state.config.read().unwrap().community_sources.clone();
+    let (catalog, warnings) = state.merged_plugin_catalog(&sources);
+    for w in &warnings {
+        eprintln!("{w}");
+    }
+    let m = catalog
         .into_iter()
         .find(|m| m.id == id)
         .ok_or_else(|| format!("未知插件: {id}"))?;
