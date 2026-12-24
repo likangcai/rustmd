@@ -283,6 +283,8 @@ export class EditorView {
     this.switching = false;
 
     this.applyMode(tab.mode);
+    // 模式可能被外部（如 Ctrl+E 快捷键）修改，状态栏高亮必须同步刷新
+    this.renderStatus();
     this.applyZoom(this.host.config.previewZoom);
     this.sidebarVisible = tab.fileType === 'folder' ? true : this.host.config.showTocOnStartup;
     this.sidebar.classList.toggle('collapsed', !this.sidebarVisible);
@@ -631,7 +633,8 @@ export class EditorView {
     );
   }
 
-  private setMode(mode: WorkMode) {
+  /** 切换工作模式（阅读/编辑/源码），供状态栏与快捷键共用，保证高亮一致。 */
+  setMode(mode: WorkMode) {
     const tab = this.host.activeTab;
     if (!tab) return;
     if (tab.fileType === 'pdf') return;

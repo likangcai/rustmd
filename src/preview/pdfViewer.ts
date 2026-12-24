@@ -15,8 +15,9 @@ interface PdfDocumentProxy {
 export class PdfViewer {
   private doc: PdfDocumentProxy | null = null;
   private page = 1;
-  private scale = 1.2;
-  private rendering = false;
+  private scale = 1;
+  private renderGen = 0;
+  private resizeTimer = 0;
   private pageInfo: HTMLElement;
   private canvasHost: HTMLElement;
 
@@ -30,7 +31,14 @@ export class PdfViewer {
     bar.append(prev, next, this.pageInfo, h('div', { class: 'spacer' }), zoomOut, zoomIn);
     this.canvasHost = h('div', { class: 'pdf-viewer' });
     this.host.replaceChildren(bar, this.canvasHost);
+    window.addEventListener('resize', this.onResize);
   }
+
+  /** 窗口尺寸变化后按容器宽度重新适配（防抖 150ms）。 */
+  private onResize = () => {
+    window.clearTimeout(this.resizeTimer);
+    this.resizeTimer = window.setTimeout(() => void this.render(), 150);
+  };
 
   async load(path: string) {
     try {
@@ -54,11 +62,15 @@ export class PdfViewer {
   }
 
   private async render() {
-    if (!this.doc || this.rendering) return;
-    this.rendering = true;
+    if (!this.doc) return;
+    const gen = ++this.renderGen;
     try {
       const page = await this.doc.getPage(this.page);
-      const viewport = page.getViewport({ scale: this.scale });
+      // 自适应容器宽度：以 scale 1.0 时的页宽为基准，按可用宽度计算缩放，用户缩放作为乘数
+      const base = page.getViewport({ scale: 1 });
+      const available = (this.canvasHost.parentElement ?? this.canvasHost).clientWidth - 40;
+      const fit = Math.max(0.2, Math.min(3, (available > 0 ? available : 800) / base.width));
+      const viewport = page.getViewport({ scale: fit * this.scale });
       const canvas = h('canvas');
       canvas.width = viewport.width;
       canvas.height = viewport.height;
@@ -66,14 +78,14 @@ export class PdfViewer {
       if (ctx) {
         await page.render({ canvasContext: ctx, viewport }).promise;
       }
+      if (gen !== this.renderGen) return;
       this.canvasHost.replaceChildren(canvas);
       this.pageInfo.textContent = `${this.page} / ${this.doc.numPages}`;
     } catch (e) {
+      if (gen !== this.renderGen) return;
       this.canvasHost.replaceChildren(
         h('div', { class: 'empty-state', text: `PDF 渲染失败: ${e instanceof Error ? e.message : String(e)}` }),
       );
-    } finally {
-      this.rendering = false;
     }
   }
 
@@ -92,6 +104,8 @@ export class PdfViewer {
   }
 
   destroy() {
+    window.removeEventListener('resize', this.onResize);
+    window.clearTimeout(this.resizeTimer);
     this.doc = null;
     this.host.replaceChildren();
   }
