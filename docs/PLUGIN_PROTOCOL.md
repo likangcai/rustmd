@@ -169,14 +169,55 @@ typst_export.zip
 
 | 命令 | 说明 |
 |---|---|
-| `list_plugins` | 合并内置清单与本地状态，返回 `PluginCard[]` |
-| `install_plugin` / `update_plugin` | HTTPS 下载 + 校验 + 原子安装 |
+| `list_plugins` | 合并内置清单、社区源与本地状态，返回 `PluginCard[]`（含 history 历史版本与 sourceKind 来源） |
+| `list_plugin_sources` / `add_plugin_source` / `remove_plugin_source` | 社区源管理（HTTPS index.json 地址，添加时抓取验证） |
+| `plugin_offline_urls` | 指定插件的离线包候选下载地址（GitHub → Gitee），用于手动下载后离线导入 |
+| `install_plugin` / `update_plugin` | HTTPS 多源下载 + 校验 + 原子安装 |
 | `uninstall_plugin` | 清理插件目录与状态，保留用户输出文档 |
-| `import_plugin_package` | 导入本地 `.zip` 离线包（同样校验） |
-| `check_plugin_updates` | 比对已安装版本与内置清单版本 |
+| `import_plugin_package` | 导入本地 `.zip` 离线包（**纯本地校验，不访问任何在线仓库，断网可用**） |
+| `check_plugin_updates` | 比对已安装版本与清单版本 |
 | `export_typst` | 调用 `typst_export`，参数含 `format` 与 `allowExperimental` |
 | `convert_to_md` | 批量转换队列，返回 `ConvertJob[]` |
 | `open_output_dir` | 在系统文件管理器中打开输出文件或目录 |
+
+## 7. 社区插件源（index.json 契约）
+
+社区插件通过**源级清单 index.json** 收录，插件作者无需修改宿主代码即可发布。用户在插件管理页手动添加 HTTPS 地址后，宿主抓取解析并与官方源合并展示（卡片带「社区」徽标与来源标识）。
+
+### 7.1 index.json 结构
+
+```json
+{
+  "sourceId": "community-example",
+  "name": "示例社区插件源",
+  "homepage": "https://example.com/rustmd-plugins",
+  "plugins": [
+    {
+      "id": "demo_plugin",
+      "name": "示例插件",
+      "description": "……",
+      "category": "社区",
+      "version": "0.1.0",
+      "apiVersion": 1,
+      "platforms": ["windows"],
+      "downloadUrl": "https://example.com/downloads/demo_plugin-0.1.0.zip",
+      "sizeBytes": 1024,
+      "installedSizeBytes": 2048,
+      "sha256": "<必填，64 位十六进制>",
+      "license": "MIT"
+    }
+  ]
+}
+```
+
+### 7.2 信任与校验规则
+
+- 源地址仅允许 **HTTPS**；添加时宿主会先抓取验证可达与格式合法再持久化（`community_sources` 配置）。
+- 社区插件的 `sha256` **必填**：在线安装时缺失 SHA256 直接拒绝；离线导入与安装全程执行哈希校验。
+- `apiVersion` 与 `platforms` 校验与官方插件一致：不兼容时给出结构化原因（API 版本不匹配 / 平台不支持 / 完整性校验失败 / 运行期错误）。
+- 插件源数量上限 200，防止恶意超载。
+- **离线导入完全不依赖在线仓库**：不发起任何网络请求，仅校验包体自身（manifest 结构、apiVersion、平台、包内 SHA256、路径穿越防护），保证离线断网环境可正常安装使用；坏包会在安装前被拒绝，不影响宿主运行。
+- 同一 `id` 多版本聚合：清单中同 id 多条目自动取最新版为展示主体，其余版本在「历史版本」中只读展示。
 
 ---
 
@@ -202,7 +243,7 @@ node plugins/pack.mjs          # 清理旧 zip → cargo build → 打包 → �
 1. **同步官方清单（关键）**：zip 重新生成后因时间戳元数据，SHA256 必然变化——必须按 pack 脚本输出更新 `src-tauri/src/plugins/manifest.rs` 的 `builtin_catalog`（`sha256` 与 `size_bytes`），否则在线安装会被官方哈希校验拒绝；
 2. `cargo test --lib` 验证后提交；
 3. 将 `plugins/dist/` 下全部 zip 上传覆盖 GitHub Releases（tag 必须为 `plugins`）：网页删除旧资产重传，或 `gh release upload plugins "plugins/dist/*.zip" --clobber`；
-   **资产命名必须扁平**：GitHub Release 资产不支持子目录，`download_url` 与 zip 文件名逐一对应（如 `releases/download/plugins/typst-export-v0.1.1-typst_export.zip`），任何 `子目录/文件名` 形式的 URL 在线安装必报 404；
+   **资产命名必须扁平且带平台后缀**：GitHub Release 资产不支持子目录，打包产物为 `<crate>-v<version>-<os>-<arch>.zip`（如 `typst-export-v0.1.1-windows-x86_64-typst_export.zip`），宿主按当前平台构造候选 URL（平台化资产 → 历史扁平命名兜底），任何 `子目录/文件名` 形式的 URL 在线安装必报 404；
 4. 重新构建主程序后，插件管理页即可在线安装（官方清单哈希校验自动启用）。
 
 **重新打包前清理**：`plugins/dist/` 由 pack 脚本自动重建；如需彻底清理 Rust 构建缓存，在各插件目录执行 `cargo clean`（代价为下次全量重编）。主程序安装包（NSIS/MSI）位于 `src-tauri/target/release/bundle/`，删除该目录即可清除安装包历史。

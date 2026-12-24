@@ -59,6 +59,14 @@ rustmd 以 **纯 `.md` 文件为真相**（Git diff 友好，不采用私有容�
 
 内置插件本体位于 [`plugins/`](plugins/) 目录（`convert-md` / `typst-export` / `shell-integration`），均为符合 v2 契约的独立 sidecar 程序。官方清单（`builtin_catalog`）已写入三款插件的 SHA256 与体积。在线安装支持**多源回退**：自定义镜像（设置 `plugin_mirror`，可选）→ GitHub 官方源 → Gitee 镜像（`gitee.com/yingzi_shadow/rustmd`）自动降级，全部失败才提示离线导入。
 
+**插件系统增强（v0.10）**：
+
+- **多版本聚合**：同一插件在清单中的多个版本自动聚合，卡片展示最新版 + 历史版本只读列表（版本 / 日期 / 变更说明）
+- **社区插件源**：插件管理页可手动添加社区源的 `index.json`（HTTPS），社区插件带「社区」徽标，SHA256 必填否则拒绝在线安装；见 [docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md) 第 7 节
+- **离线优先**：离线导入为纯本地校验（manifest 结构 / apiVersion / 平台 / 包内 SHA256 / 路径穿越防护），不访问任何在线仓库，断网环境可正常安装；官方插件卡片提供「离线包 ↗」下载入口
+- **结构化错误提示**：API 版本不匹配 / 平台不支持 / 完整性校验失败 / 运行期错误，分类给出可操作建议
+- **平台化资产**：打包产物命名为 `<crate>-v<version>-<os>-<arch>.zip`（如 `typst-export-v0.1.1-windows-x86_64-typst_export.zip`），宿主按当前平台构造候选 URL，历史扁平命名自动兜底；不兼容当前平台的插件在卡片上禁用安装并说明原因
+
 **重新打包与发布流程**：
 
 ```bash
