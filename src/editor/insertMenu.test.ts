@@ -31,9 +31,9 @@ describe('插入菜单数据完整性', () => {
     walk(menu);
   });
 
-  it('Mermaid 图表覆盖全部 16 种', () => {
+  it('Mermaid 图表覆盖全部 17 种', () => {
     const mermaid = menu.find((m) => m.label === 'Mermaid 图表')!;
-    expect((mermaid as { items: LeafItem[] }).items.length).toBe(16);
+    expect((mermaid as { items: LeafItem[] }).items.length).toBe(17);
   });
 
   it('链接/图片包含全部 10 项', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enhanceMath } from './plugins';
+import { enhanceMath, quoteCjkInXychart } from './plugins';
 import { h } from '../ui';
 
 describe('enhanceMath', () => {
@@ -22,5 +22,26 @@ describe('enhanceMath', () => {
     root.append(span);
     await enhanceMath(root);
     expect(root.querySelector('.math-rendered')).toBeTruthy();
+  });
+});
+
+describe('quoteCjkInXychart', () => {
+  it('quotes bare CJK tokens in xychart axis lines', () => {
+    const code = 'xychart-beta\n    title "趋势"\n    x-axis [周一, 周二, 周三, 周四]\n    y-axis "数值" 0 --> 10\n    line [3, 6, 9, 7]';
+    expect(quoteCjkInXychart(code)).toBe(
+      'xychart-beta\n    title "趋势"\n    x-axis ["周一", "周二", "周三", "周四"]\n    y-axis "数值" 0 --> 10\n    line [3, 6, 9, 7]',
+    );
+  });
+
+  it('quotes unquoted title and y-axis labels', () => {
+    const code = 'xychart-beta\n    title 月度销量\n    y-axis 数值 0 --> 100\n    bar [30, 60, 90]';
+    expect(quoteCjkInXychart(code)).toBe(
+      'xychart-beta\n    title "月度销量"\n    y-axis "数值" 0 --> 100\n    bar [30, 60, 90]',
+    );
+  });
+
+  it('leaves non-xychart code untouched', () => {
+    const code = 'flowchart LR\n  A[中文] --> B';
+    expect(quoteCjkInXychart(code)).toBe(code);
   });
 });

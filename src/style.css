@@ -465,6 +465,12 @@ kbd { font-family: var(--font-mono); font-size: .82em; padding: 2px 7px; border:
 }
 .insert-row:hover, .insert-item:hover { background: var(--surface-hover); }
 .insert-icon { width: 22px; flex: none; text-align: center; opacity: .8; }
+/* 彩色语言徽标（mdput 风格）：固定尺寸、白字居中、颜色饱满不透明 */
+.insert-icon.lang-badge {
+  width: 36px; height: 20px; display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 5px; font-size: .72em; font-weight: 700; line-height: 1;
+  letter-spacing: .3px; opacity: 1; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .18);
+}
 .insert-label { flex: 1; }
 .insert-arrow { color: var(--text-faint); flex: none; }
 .insert-submenu { max-height: 380px; }
