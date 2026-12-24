@@ -26,12 +26,15 @@ const API_VERSION = 1;
 const osTag = { win32: 'windows', darwin: 'macos', linux: 'linux' }[process.platform] ?? process.platform;
 const archTag = { x64: 'x86_64', arm64: 'aarch64' }[process.arch] ?? process.arch;
 const platformTag = `${osTag}-${archTag}`;
+// 可执行扩展名平台感知：.exe 仅 Windows
+const exeExt = osTag === 'windows' ? '.exe' : '';
+const isWindows = osTag === 'windows';
 
 const PLUGINS = [
   {
     id: 'typst_export',
     crate: 'typst-export',
-    bin: 'typst-export.exe',
+    bin: `typst-export${exeExt}`,
     zipName: `typst-export-v0.1.1-${platformTag}/typst_export.zip`,
     version: '0.1.1',
     name: 'Typst 排版导出',
@@ -39,12 +42,12 @@ const PLUGINS = [
     category: 'PDF / 排版与字体',
     license: 'Apache-2.0',
     capabilities: ['export_typst'],
-    platforms: ['windows'],
+    platforms: ['windows', 'macos', 'linux'],
   },
   {
     id: 'convert_md',
     crate: 'convert-md',
-    bin: 'convert-md.exe',
+    bin: `convert-md${exeExt}`,
     zipName: `convert-md-v0.1.1-${platformTag}/convert_md.zip`,
     version: '0.1.1',
     name: '文件转 MD 引擎',
@@ -52,12 +55,12 @@ const PLUGINS = [
     category: '文件转换',
     license: 'MIT',
     capabilities: ['convert_to_md'],
-    platforms: ['windows'],
+    platforms: ['windows', 'macos', 'linux'],
   },
   {
     id: 'shell_integration',
     crate: 'shell-integration',
-    bin: 'shell-integration.exe',
+    bin: `shell-integration${exeExt}`,
     zipName: `shell-integration-v0.1.1-${platformTag}/shell_integration.zip`,
     version: '0.1.1',
     name: '右键 Shell 集成',
@@ -72,6 +75,11 @@ const PLUGINS = [
 if (!fs.existsSync(dist)) fs.mkdirSync(dist, { recursive: true });
 
 for (const p of PLUGINS) {
+  // 平台不匹配的插件跳过打包（如 shell_integration 仅 Windows）
+  if (!p.platforms.includes(osTag)) {
+    console.log(`\n=== 跳过 ${p.id}（不支持 ${osTag}）===`);
+    continue;
+  }
   const crateDir = path.join(root, p.crate);
   if (!skipBuild) {
     console.log(`\n=== 构建 ${p.id} ===`);
@@ -122,10 +130,18 @@ for (const p of PLUGINS) {
   const zipPath = path.join(dist, p.zipName.replace('/', '-'));
   fs.rmSync(zipPath, { force: true });
   console.log(`打包 ${path.basename(zipPath)}`);
-  execSync(
-    `powershell -NoProfile -Command "Compress-Archive -Force -Path '${manifestPath}','${descriptorPath}','${binPath}' -DestinationPath '${zipPath}'"`,
-    { stdio: 'inherit' },
-  );
+  // Windows 用 Compress-Archive；macOS/Linux 用 zip CLI（-j 扁平化，与宿主入口查找约定一致）
+  if (isWindows) {
+    execSync(
+      `powershell -NoProfile -Command "Compress-Archive -Force -Path '${manifestPath}','${descriptorPath}','${binPath}' -DestinationPath '${zipPath}'"`,
+      { stdio: 'inherit' },
+    );
+  } else {
+    execSync(
+      `zip -j -q '${zipPath}' '${manifestPath}' '${descriptorPath}' '${binPath}'`,
+      { stdio: 'inherit' },
+    );
+  }
   fs.rmSync(manifestPath);
   fs.rmSync(descriptorPath);
 

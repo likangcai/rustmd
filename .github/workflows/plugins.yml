@@ -1,0 +1,88 @@
+# 插件离线包多平台打包：本地仅有 Windows 时，macOS/Linux 插件包由 CI 产出。
+# 触发方式：
+#   1. 手动触发（workflow_dispatch）：仅构建并上传 workflow artifacts，用于验证；
+#   2. 推送 tag `plugins`：构建后自动把三平台 zip 发布到 GitHub Releases 的 `plugins` 标签。
+# 资产命名：<crate>-v<version>-<os>-<arch>.zip（如 typst-export-v0.1.1-macos-aarch64-typst_export.zip），
+# 与宿主 download_url_candidates 的平台化候选一一对应。
+name: Plugins
+
+on:
+  push:
+    tags:
+      - 'plugins'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plugins-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Pack plugins on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+          - os: macos-latest
+            platform: macos
+          - os: ubuntu-22.04
+            platform: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            plugins/typst-export
+            plugins/convert-md
+            plugins/shell-integration
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # pack.mjs 自带平台感知：非 Windows 用 zip CLI 打包，
+      # 平台不匹配的插件（如 shell_integration 在 macOS/Linux）自动跳过
+      - name: Pack plugins (build + zip)
+        run: node plugins/pack.mjs
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustmd-plugins-${{ matrix.platform }}-${{ github.ref_name }}
+          path: plugins/dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish to plugins release
+    needs: build
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/plugins')
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: Create / Update plugins release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: rustmd plugins
+          files: dist-artifacts/*.zip
+          overwrite_files: true
+          body: |
+            rustmd 插件离线包（多平台）。
+            资产命名：<crate>-v<version>-<os>-<arch>.zip，下载后通过插件管理页「导入离线包」本地安装。
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
