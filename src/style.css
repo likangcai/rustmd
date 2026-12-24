@@ -439,6 +439,10 @@ kbd { font-family: var(--font-mono); font-size: .82em; padding: 2px 7px; border:
 .dialog h3 { margin: 0 0 8px; font-size: 1.1em; }
 .dialog p { color: var(--text-muted); margin: 0 0 18px; line-height: 1.6; font-size: .92em; }
 .dialog .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* 输入对话框：输入框与按钮间留出呼吸间距，输入框加高 */
+.dialog .input { margin-bottom: 16px; height: 34px; font-size: .95em; }
+.dialog .dialog-actions { margin-top: 2px; }
+.dialog .dialog-actions .btn { min-width: 76px; padding: 0 14px; }
 
 @media print {
   html, body { background: #fff !important; color: #1f2329 !important; color-scheme: light !important; }
