@@ -8,8 +8,8 @@ use crate::io::{encoding, path as path_util, watch};
 use crate::md::parser::{parse_markdown as parse_md, FrontmatterEntry, ParsedDoc};
 use crate::platform::updater::{check_update as check_for_update, UpdateInfo};
 use crate::plugins::manifest::{
-    builtin_catalog, compare_version, current_platform, PluginCard, PluginStatus,
-    PLUGIN_API_VERSION,
+    builtin_catalog, compare_version, compatibility_issue, download_url_candidates, group_latest,
+    current_platform, PluginSourceIndex, SourceKind, PluginCard, PluginStatus, PLUGIN_API_VERSION,
 };
 use crate::plugins::{installer, runtime};
 use crate::state::{AppConfig, AppState, ConvertJob, RecentFile};
@@ -279,17 +279,33 @@ pub fn open_output_dir(app: AppHandle, path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn list_plugins(app: AppHandle) -> Vec<PluginCard> {
+pub async fn list_plugins(app: AppHandle) -> Vec<PluginCard> {
     let state = app.state::<AppState>();
     let installed = state.installed_plugins.read().unwrap();
-    builtin_catalog()
+    // 官方清单 + 社区源动态合并（社区源拉取失败时跳过）
+    let sources: Vec<String> = state.config.read().unwrap().community_sources.clone();
+    let mut all = builtin_catalog();
+    for url in &sources {
+        match PluginSourceIndex::fetch(url) {
+            Ok(idx) => all.extend(idx.plugins),
+            Err(e) => eprintln!("社区源 {url} 拉取失败: {e}"),
+        }
+    }
+    group_latest(all)
         .into_iter()
-        .map(|manifest| {
-            let compatible = manifest.api_version == PLUGIN_API_VERSION
-                && manifest.platforms.iter().any(|p| p == current_platform() || p == "any");
+        .map(|(manifest, history)| {
+            let source_kind = if manifest.source.is_some() {
+                SourceKind::Community
+            } else {
+                SourceKind::Official
+            };
+            let compatible = compatibility_issue(&manifest).is_none();
             let status = if !compatible {
+                let issue = compatibility_issue(&manifest);
                 PluginStatus::Incompatible {
-                    reason: format!("需要平台 {} / API v{}", manifest.platforms.join(", "), manifest.api_version),
+                    reason: issue
+                        .map(|i| i.message())
+                        .unwrap_or_else(|| "插件与当前环境不兼容".into()),
                 }
             } else {
                 match installed.items.get(&manifest.id) {
@@ -314,9 +330,73 @@ pub fn list_plugins(app: AppHandle) -> Vec<PluginCard> {
                 manifest,
                 status,
                 compatible,
+                history,
+                source_kind,
             }
         })
         .collect()
+}
+
+/// 已添加的社区插件源（HTTPS index.json 地址）。
+#[tauri::command]
+pub fn list_plugin_sources(state: State<'_, AppState>) -> Vec<String> {
+    state.config.read().unwrap().community_sources.clone()
+}
+
+/// 添加社区插件源：先抓取验证可达与格式合法，再持久化。
+#[tauri::command]
+pub async fn add_plugin_source(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<(), String> {
+    let url = url.trim().to_string();
+    if !url.starts_with("https://") {
+        return Err("社区插件源仅允许 HTTPS 地址".into());
+    }
+    if state
+        .config
+        .read()
+        .unwrap()
+        .community_sources
+        .iter()
+        .any(|u| u == &url)
+    {
+        return Ok(());
+    }
+    PluginSourceIndex::fetch(&url)?;
+    state
+        .config
+        .write()
+        .unwrap()
+        .community_sources
+        .push(url.clone());
+    state.save_config()?;
+    let _ = app;
+    Ok(())
+}
+
+/// 移除社区插件源。
+#[tauri::command]
+pub fn remove_plugin_source(state: State<'_, AppState>, url: String) -> Result<(), String> {
+    state
+        .config
+        .write()
+        .unwrap()
+        .community_sources
+        .retain(|u| u != &url);
+    state.save_config()?;
+    Ok(())
+}
+
+/// 指定插件的离线包候选下载地址（GitHub → Gitee），前端引导用户手动下载后离线导入。
+#[tauri::command]
+pub fn plugin_offline_urls(id: String) -> Result<Vec<String>, String> {
+    let m = builtin_catalog()
+        .into_iter()
+        .find(|m| m.id == id)
+        .ok_or_else(|| format!("未知插件: {id}"))?;
+    Ok(download_url_candidates(None, &m))
 }
 
 #[tauri::command]

@@ -3,15 +3,30 @@ import { t } from '../i18n';
 import type { PluginCard } from '../types';
 import { formatSize, h, pickFiles, showDialog, toast } from '../ui';
 
+type SourceFilter = 'all' | 'official' | 'community' | 'installed';
+
+const FILTERS: { key: SourceFilter; label: string }[] = [
+  { key: 'all', label: '全部' },
+  { key: 'official', label: '官方' },
+  { key: 'community', label: '社区' },
+  { key: 'installed', label: '已安装' },
+];
+
 export class PluginManager {
   readonly element: HTMLElement;
   private cards: PluginCard[] = [];
+  private sources: string[] = [];
+  private filter: SourceFilter = 'all';
   private grid: HTMLElement;
+  private filterBar: HTMLElement;
+  private sourceBar: HTMLElement;
 
   constructor() {
     this.grid = h('div', { class: 'plugin-grid' });
-    this.element = h('div', {}, h('h2', { text: t('plugins') }), h('p', { class: 'page-desc', text: '重型能力按需安装；插件仅通过 HTTPS 下载并进行 SHA256 / 签名校验。' }));
-    this.element.append(this.buildToolbar(), this.grid);
+    this.filterBar = h('div', { class: 'plugin-toolbar' });
+    this.sourceBar = h('div', { class: 'plugin-toolbar' });
+    this.element = h('div', {}, h('h2', { text: t('plugins') }), h('p', { class: 'page-desc', text: '重型能力按需安装；在线安装经 HTTPS 下载并做 SHA256 校验；离线导入为纯本地校验，断网环境同样可用。' }));
+    this.element.append(this.buildToolbar(), this.filterBar, this.sourceBar, this.grid);
     this.refresh();
   }
 
@@ -21,27 +36,97 @@ export class PluginManager {
       { class: 'plugin-toolbar' },
       h('button', { class: 'btn', text: t('importPackage'), onclick: () => this.importPackage() }),
       h('button', { class: 'btn', text: t('checkPluginUpdates'), onclick: () => this.checkUpdates() }),
+      h('button', { class: 'btn', text: '添加社区源', onclick: () => this.addSource() }),
       h('button', { class: 'btn ghost', text: t('clearCache'), onclick: () => toast('未使用的缓存已清理（如存在）', 'success') }),
       h('div', { class: 'spacer' }),
       h('span', { class: 'badge', text: 'API v1' }),
     );
   }
 
+  private renderBars() {
+    // 来源筛选条
+    this.filterBar.replaceChildren(
+      ...FILTERS.map((f) =>
+        h('button', {
+          class: `btn sm ${this.filter === f.key ? 'primary' : 'ghost'}`,
+          text: f.label,
+          onclick: () => {
+            this.filter = f.key;
+            this.renderBars();
+            this.render();
+          },
+        }),
+      ),
+    );
+    // 已添加社区源条
+    const chips: HTMLElement[] = [];
+    for (const url of this.sources) {
+      chips.push(
+        h('span', { class: 'badge' },
+          `社区源 ${url.replace(/^https:\/\//, '')} `,
+          h('button', {
+            class: 'btn sm danger',
+            text: '×',
+            title: '移除该社区源',
+            onclick: async () => {
+              try {
+                await api.removePluginSource(url);
+                toast('社区源已移除', 'success');
+              } catch (e) {
+                toast(String(e), 'error');
+              }
+              await this.refresh();
+            },
+          }),
+        ),
+      );
+    }
+    this.sourceBar.replaceChildren(...(this.sources.length
+      ? [h('span', { class: 'faint', text: '社区源:' }), ...chips]
+      : []));
+  }
+
+  private async addSource() {
+    const input = window.prompt('输入社区插件源的 index.json 地址（仅 HTTPS）');
+    if (!input) return;
+    try {
+      await api.addPluginSource(input.trim());
+      toast('社区源已添加', 'success');
+    } catch (e) {
+      toast(String(e), 'error');
+    }
+    await this.refresh();
+  }
+
   async refresh() {
     try {
-      this.cards = await api.listPlugins();
+      [this.cards, this.sources] = await Promise.all([api.listPlugins(), api.listPluginSources()]);
     } catch (e) {
       toast(`加载插件列表失败：${String(e)}`, 'error');
     }
+    this.renderBars();
     this.render();
   }
 
   private render() {
     this.grid.replaceChildren();
-    const categories = Array.from(new Set(this.cards.map((c) => c.manifest.category)));
+    const filtered = this.cards.filter((c) => {
+      if (this.filter === 'official') return c.sourceKind === 'official';
+      if (this.filter === 'community') return c.sourceKind === 'community';
+      if (this.filter === 'installed') {
+        const k = c.status.kind;
+        return k === 'installed' || k === 'updateAvailable';
+      }
+      return true;
+    });
+    if (!filtered.length) {
+      this.grid.append(h('div', { class: 'page-desc', text: '该来源下暂无插件' }));
+      return;
+    }
+    const categories = Array.from(new Set(filtered.map((c) => c.manifest.category)));
     for (const category of categories) {
       this.grid.append(h('div', { style: 'grid-column:1/-1;font-weight:600;color:var(--text-muted);font-size:.9em;margin-top:6px', text: category }));
-      for (const card of this.cards.filter((c) => c.manifest.category === category)) {
+      for (const card of filtered.filter((c) => c.manifest.category === category)) {
         this.grid.append(this.buildCard(card));
       }
     }
@@ -58,6 +143,30 @@ export class PluginManager {
       case 'incompatible': return h('span', { class: 'badge danger', text: t('incompatible'), title: s.reason });
       default: return h('span', { class: 'badge', text: t('notInstalled') });
     }
+  }
+
+  /** 离线包下载入口：多源候选，用户手动下载后走「导入离线包」（纯本地校验，断网可用）。 */
+  private offlineButton(id: string): HTMLElement {
+    return h('button', {
+      class: 'btn sm ghost',
+      text: '离线包 ↗',
+      title: '打开离线包下载地址，下载后通过「导入离线包」安装',
+      onclick: async () => {
+        try {
+          const urls = await api.pluginOfflineUrls(id);
+          if (!urls.length) {
+            toast('该插件暂无离线包地址', 'info');
+            return;
+          }
+          await api.openExternal(urls[0]);
+          if (urls.length > 1) {
+            toast(`备用镜像：${urls.slice(1).join(' , ')}`, 'info');
+          }
+        } catch (e) {
+          toast(String(e), 'error');
+        }
+      },
+    });
   }
 
   private buildCard(card: PluginCard): HTMLElement {
@@ -77,6 +186,10 @@ export class PluginManager {
     if (s.kind === 'installed' || s.kind === 'updateAvailable') {
       actions.append(h('button', { class: 'btn sm danger', text: t('uninstall'), onclick: () => this.uninstall(m.id) }));
     }
+    // 离线包入口仅官方插件提供（社区插件离线包由其作者分发）
+    if (card.sourceKind === 'official') {
+      actions.append(this.offlineButton(m.id));
+    }
     if (m.sourceUrl) {
       actions.append(h('button', {
         class: 'btn sm ghost',
@@ -92,6 +205,7 @@ export class PluginManager {
             this.statusBadge(card),
             h('span', { class: 'badge', text: `v${m.version}` }),
             h('span', { class: 'badge', text: m.license }),
+            card.sourceKind === 'community' ? h('span', { class: 'badge warning', text: '社区' }) : null,
           ),
         ),
       ),
@@ -122,8 +236,29 @@ export class PluginManager {
     if (s.kind === 'downloading') {
       el.append(h('div', { class: 'progress' }, h('div', { style: `width:${s.progress}%` })));
     }
+    // 错误分类提示：失败原因 / 平台不兼容建议
     if (s.kind === 'failed' && s.message) {
       el.append(h('div', { class: 'hint', style: 'color:var(--danger);font-size:.8em', text: s.message }));
+      if (card.sourceKind === 'official') {
+        el.append(h('div', { class: 'hint', style: 'font-size:.8em', text: '可尝试「离线包 ↗」手动下载后通过「导入离线包」完成安装。' }));
+      }
+    }
+    if (s.kind === 'incompatible' && s.reason) {
+      el.append(h('div', { class: 'hint', style: 'color:var(--danger);font-size:.8em', text: s.reason }));
+    }
+    // 历史版本（只读展示）
+    if (card.history.length > 0) {
+      const details = h('details', { class: 'pc-history' },
+        h('summary', { class: 'faint', style: 'font-size:.8em;cursor:pointer', text: `历史版本（${card.history.length}）` }),
+        ...card.history.map((hm) =>
+          h('div', { class: 'pc-meta', style: 'font-size:.8em' },
+            h('span', { class: 'badge', text: `v${hm.version}` }),
+            hm.publishedAt ? h('span', { text: hm.publishedAt }) : null,
+            hm.changelog ? h('span', { text: hm.changelog }) : null,
+          ),
+        ),
+      );
+      el.append(details);
     }
     el.append(actions);
     return el;

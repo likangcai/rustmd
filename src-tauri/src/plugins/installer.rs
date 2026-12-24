@@ -4,8 +4,8 @@ use std::path::Path;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::plugins::manifest::{
-    builtin_catalog, compare_version, current_platform, download_url_candidates, PluginManifest,
-    PluginStatus, PLUGIN_API_VERSION,
+    builtin_catalog, compare_version, current_platform, download_url_candidates, PluginIssue,
+    PluginManifest, PluginSourceIndex, PluginStatus, PLUGIN_API_VERSION,
 };
 use crate::plugins::runtime;
 
@@ -31,19 +31,22 @@ fn find_manifest(catalog: &[PluginManifest], id: &str) -> Result<PluginManifest,
         .ok_or_else(|| format!("未知插件: {id}"))
 }
 
-pub fn verify_compatibility(manifest: &PluginManifest) -> Result<(), String> {
+pub fn verify_compatibility(manifest: &PluginManifest) -> Result<(), PluginIssue> {
     if manifest.api_version != PLUGIN_API_VERSION {
-        return Err(format!(
-            "插件 API 版本 {} 与当前 {} 不兼容",
-            manifest.api_version, PLUGIN_API_VERSION
-        ));
+        return Err(PluginIssue::ApiVersionMismatch {
+            required: manifest.api_version,
+            host: PLUGIN_API_VERSION,
+        });
     }
     if !manifest
         .platforms
         .iter()
-        .any(|p| p == current_platform() || p == "any")
+        .any(|p| p == "any" || p == current_platform())
     {
-        return Err(format!("插件不支持当前平台 {}", current_platform()));
+        return Err(PluginIssue::PlatformUnsupported {
+            supported: manifest.platforms.clone(),
+            current: current_platform().into(),
+        });
     }
     Ok(())
 }
@@ -81,7 +84,7 @@ pub fn install_package_to_base(
     let manifest_str = manifest_str.ok_or_else(|| "插件包缺少 manifest.json".to_string())?;
     let manifest: PluginManifest =
         serde_json::from_str(&manifest_str).map_err(|e| format!("解析插件清单失败: {e}"))?;
-    verify_compatibility(&manifest)?;
+    verify_compatibility(&manifest).map_err(|i| i.message())?;
 
     // If catalog declares a sha256, enforce it.
     if let Ok(catalog_manifest) = find_manifest(catalog, &manifest.id) {
@@ -163,9 +166,29 @@ pub fn install_from_package(
     Ok(format!("{} v{} 安装成功", manifest.name, manifest.version))
 }
 
+/// 官方清单 + 各社区源动态合并。社区源拉取失败时跳过（不影响官方源可用性）。
+pub fn plugin_catalog_with_sources(sources: &[String]) -> Vec<PluginManifest> {
+    let mut all = builtin_catalog();
+    for url in sources {
+        match PluginSourceIndex::fetch(url) {
+            Ok(idx) => all.extend(idx.plugins),
+            Err(e) => eprintln!("社区源 {url} 拉取失败: {e}"),
+        }
+    }
+    all
+}
+
 pub fn download_and_install(app: &AppHandle, id: &str) -> Result<String, String> {
-    let manifest = find_manifest(&builtin_catalog(), id)?;
-    verify_compatibility(&manifest)?;
+    let state = app.state::<crate::state::AppState>();
+    // 官方清单 + 社区源动态合并（社区源拉取失败时跳过，不影响官方源安装）
+    let sources: Vec<String> = state.config.read().unwrap().community_sources.clone();
+    let catalog = plugin_catalog_with_sources(&sources);
+    let manifest = find_manifest(&catalog, id)?;
+    // 社区插件必须提供 SHA256 才允许在线安装（离线导入同样走哈希校验）
+    if manifest.source.is_some() && manifest.sha256.is_empty() {
+        return Err("社区插件包未提供 SHA256，无法校验完整性，已拒绝安装".into());
+    }
+    verify_compatibility(&manifest).map_err(|i| i.message())?;
     if !manifest.download_url.starts_with("https://") {
         return Err("插件下载仅允许 HTTPS".into());
     }

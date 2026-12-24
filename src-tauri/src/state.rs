@@ -110,6 +110,9 @@ pub struct AppConfig {
     pub plugin_update_channel: UpdateChannel,
     pub plugin_mirror: Option<String>,
     pub auto_check_plugin_updates: bool,
+    /// 社区插件源（index.json 的 HTTPS 地址），用户手动添加；空 = 仅官方源
+    #[serde(default)]
+    pub community_sources: Vec<String>,
     /// 文件关联选中的扩展名（空 = 默认全选）
     #[serde(default)]
     pub assoc_selected: Vec<String>,
@@ -139,6 +142,7 @@ impl Default for AppConfig {
             plugin_update_channel: UpdateChannel::Stable,
             plugin_mirror: None,
             auto_check_plugin_updates: true,
+            community_sources: Vec::new(),
             assoc_selected: Vec::new(),
             assoc_custom: Vec::new(),
         }
