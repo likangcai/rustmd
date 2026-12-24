@@ -20,12 +20,17 @@ export interface LeafItem {
   run: (ctx: InsertContext) => void;
 }
 
-/** 图标 span：带 iconBg 时渲染为彩色徽标（借鉴 mdput 的语言图标）。 */
+/** 图标 span：带 iconBg 时渲染为彩色语言徽标（借鉴 mdput），否则走普通文本图标。 */
 function iconSpan(item: { icon: string; iconBg?: string; iconColor?: string }): HTMLElement {
-  const style = item.iconBg
-    ? `background:${item.iconBg};color:${item.iconColor ?? '#fff'};border-radius:4px;font-size:.7em;padding:3px 4px;font-weight:700;line-height:1`
-    : undefined;
-  return h('span', { class: 'insert-icon', text: item.icon, style });
+  if (!item.iconBg) {
+    return h('span', { class: 'insert-icon', text: item.icon });
+  }
+  // 彩色徽标：固定尺寸 + 居中，颜色由条目声明；尺寸排版走 .lang-badge
+  return h('span', {
+    class: 'insert-icon lang-badge',
+    text: item.icon,
+    style: `background:${item.iconBg};color:${item.iconColor ?? '#fff'}`,
+  });
 }
 
 /** 可拾取面板（Emoji / 特殊字符）：点击后弹出分类网格，点选字符直接插入。 */
@@ -243,6 +248,15 @@ export function buildInsertMenu(): MenuEntry[] {
           icon: 'ƒ',
           run: (c) => c.insert('$$f(x) = \\begin{cases} x, & x \\ge 0 \\\\ -x, & x < 0 \\end{cases}$$'),
         },
+        { label: '方括号矩阵', icon: '🔲', run: (c) => c.insert('$$\\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}$$') },
+        { label: '行列式', icon: '‖', run: (c) => c.insert('$$\\begin{vmatrix} a & b \\\\ c & d \\end{vmatrix} = ad - bc$$') },
+        { label: '二项式系数', icon: '🧮', run: (c) => c.wrap('$', '$', '\\binom{n}{k}') },
+        { label: '导数', icon: 'ƒ′', run: (c) => c.wrap('$', '$', '\\frac{dy}{dx}') },
+        { label: '偏导数', icon: '∂', run: (c) => c.wrap('$', '$', '\\frac{\\partial f}{\\partial x}') },
+        { label: '范数', icon: '‖', run: (c) => c.wrap('$', '$', '\\lVert x \\rVert') },
+        { label: '绝对值', icon: '|x|', run: (c) => c.wrap('$', '$', '\\left| x \\right|') },
+        { label: '梯度', icon: '∇', run: (c) => c.wrap('$', '$', '\\nabla f') },
+        { label: '正负号', icon: '±', run: (c) => c.wrap('$', '$', 'a \\pm b') },
       ],
     },
     {
@@ -343,7 +357,7 @@ export function buildInsertMenu(): MenuEntry[] {
           icon: '📊',
           run: (c) =>
             c.insert(
-              '\n```mermaid\nxychart-beta\n    title "月度销量"\n    x-axis [一月, 二月, 三月]\n    y-axis "数量" 0 --> 100\n    bar [30, 60, 90]\n```\n',
+              '\n```mermaid\nxychart-beta\n    title "月度销量"\n    x-axis ["一月", "二月", "三月"]\n    y-axis "数量" 0 --> 100\n    bar [30, 60, 90]\n```\n',
             ),
         },
         {
@@ -351,7 +365,15 @@ export function buildInsertMenu(): MenuEntry[] {
           icon: '📈',
           run: (c) =>
             c.insert(
-              '\n```mermaid\nxychart-beta\n    title "趋势"\n    x-axis [周一, 周二, 周三, 周四]\n    y-axis "数值" 0 --> 10\n    line [3, 6, 9, 7]\n```\n',
+              '\n```mermaid\nxychart-beta\n    title "趋势"\n    x-axis ["周一", "周二", "周三", "周四"]\n    y-axis "数值" 0 --> 10\n    line [3, 6, 9, 7]\n```\n',
+            ),
+        },
+        {
+          label: '桑基图',
+          icon: '🎨',
+          run: (c) =>
+            c.insert(
+              '\n```mermaid\nsankey-beta\n\n原油进口,炼油,504.287\n原油,液体燃料,611.99\n煤炭,固体燃料,75.571\n电网,工业,342.165\n```\n',
             ),
         },
       ],
@@ -531,18 +553,42 @@ function buildMainMenu(ctx: InsertContext, entries: MenuEntry[]): HTMLElement {
     row.append(h('span', { class: 'insert-icon', text: entry.icon }), h('span', { class: 'insert-label', text: entry.label }));
     if (isPicker(entry)) {
       row.append(h('span', { class: 'insert-arrow', text: '›' }));
-      row.addEventListener('click', (e) => {
-        e.stopPropagation();
-        // 先取行位置：closePanel 会把主菜单移出 DOM，之后的 rect 将全为 0，导致拾取面板落到左上角
-        const rect = row.getBoundingClientRect();
+      const picker = buildPickerPanel(entry.label, entry.categories, (ch) => {
+        ctx.insert(ch);
         closePanel();
-        const picker = buildPickerPanel(entry.label, entry.categories, (ch) => {
-          ctx.insert(ch);
-          closePanel();
+      });
+      // 与二级子菜单统一：悬浮即展开（无需点击），点击仅兜底；关闭其他飞出面板但保留主菜单
+      const openPicker = () => {
+        document.querySelectorAll('.insert-submenu, .insert-picker').forEach((o) => {
+          if (o !== picker) o.remove();
         });
-        registerPanel(picker);
+        openPanels = openPanels.filter((p) => p.isConnected);
+        const rect = row.getBoundingClientRect();
+        if (!openPanels.includes(picker)) {
+          registerPanel(picker);
+        }
         picker.style.left = `${Math.max(8, rect.right + 4)}px`;
         picker.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - picker.offsetHeight - 8))}px`;
+      };
+      const detachPicker = () => {
+        picker.remove();
+        openPanels = openPanels.filter((p) => p !== picker);
+      };
+      row.addEventListener('mouseenter', () => openPicker());
+      row.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openPicker();
+      });
+      // 离开行/面板 120ms 后仍未悬停则收起
+      row.addEventListener('mouseleave', () => {
+        window.setTimeout(() => {
+          if (!picker.matches(':hover')) detachPicker();
+        }, 120);
+      });
+      picker.addEventListener('mouseleave', () => {
+        window.setTimeout(() => {
+          if (!row.matches(':hover') && !picker.matches(':hover')) detachPicker();
+        }, 120);
       });
     } else if (isSubMenu(entry)) {
       row.append(h('span', { class: 'insert-arrow', text: '›' }));
@@ -570,7 +616,7 @@ function buildMainMenu(ctx: InsertContext, entries: MenuEntry[]): HTMLElement {
       };
       row.addEventListener('mouseenter', () => {
         // 二级子菜单挂到 body 层：主菜单是 overflow-y 滚动容器，挂在内部会被裁剪而无法飞出
-        document.querySelectorAll('.insert-submenu').forEach((o) => o.remove());
+        document.querySelectorAll('.insert-submenu, .insert-picker').forEach((o) => o.remove());
         // 清理已被移出 DOM 的失效面板记录，防止 includes 误判
         openPanels = openPanels.filter((p) => p.isConnected);
         const rect = row.getBoundingClientRect();

@@ -48,6 +48,55 @@ export async function enhanceMath(root: HTMLElement): Promise<void> {
   }
 }
 
+/**
+ * xychart-beta 词法器不接受未加引号的中文（Lexical error），
+ * 渲染前为 title / x-axis / y-axis 行中含中文的裸 token 自动补双引号；
+ * 已加引号的段、数字与箭头表达式原样保留。
+ */
+export function quoteCjkInXychart(code: string): string {
+  if (!/xychart-beta/.test(code)) return code;
+  return code
+    .split('\n')
+    .map((line) => {
+      const m = /^(\s*)(title|x-axis|y-axis|bar|line)(\s+)(.*)$/.exec(line);
+      if (!m) return line;
+      return `${m[1]}${m[2]} ${quoteBareCjk(m[4])}`;
+    })
+    .join('\n');
+}
+
+const CJK_CHAR = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff01-\uff60]/;
+
+function quoteBareCjk(segment: string): string {
+  let out = '';
+  let token = '';
+  let tokenHasCjk = false;
+  let inQuote = false;
+  const flush = () => {
+    if (!token) return;
+    out += tokenHasCjk ? `"${token}"` : token;
+    token = '';
+    tokenHasCjk = false;
+  };
+  for (const ch of segment) {
+    if (ch === '"') {
+      flush();
+      inQuote = !inQuote;
+      out += ch;
+    } else if (inQuote) {
+      out += ch;
+    } else if (/[\s,\[\]()]/.test(ch)) {
+      flush();
+      out += ch;
+    } else {
+      if (CJK_CHAR.test(ch)) tokenHasCjk = true;
+      token += ch;
+    }
+  }
+  flush();
+  return out;
+}
+
 export async function enhanceMermaid(root: HTMLElement): Promise<void> {
   const blocks = Array.from(root.querySelectorAll<HTMLElement>('pre > code.language-mermaid'));
   if (blocks.length === 0) return;
@@ -66,7 +115,8 @@ export async function enhanceMermaid(root: HTMLElement): Promise<void> {
       if (!pre) continue;
       const id = `mmd-${Date.now()}-${idx++}`;
       try {
-        const { svg } = await mermaid.render(id, code.textContent ?? '');
+        // xychart-beta 的词法器不接受未加引号的中文，渲染前自动补引号
+        const { svg } = await mermaid.render(id, quoteCjkInXychart(code.textContent ?? ''));
         const wrap = h('div', { class: 'mermaid-rendered' });
         wrap.innerHTML = svg;
         pre.replaceWith(wrap);
