@@ -81,8 +81,25 @@ fn protect_math_blocks(src: &str) -> (String, Vec<(String, String)>) {
     let lines: Vec<&str> = src.lines().collect();
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
     let mut math_blocks: Vec<(String, String)> = Vec::new();
+    // 围栏代码块（``` / ~~~）内的 $$ 行不是公式，必须跳过
+    let mut fence: Option<String> = None;
     let mut i = 0;
     while i < lines.len() {
+        let trimmed = lines[i].trim_start();
+        if let Some(f) = &fence {
+            out.push(lines[i].to_string());
+            if trimmed.starts_with(f.as_str()) {
+                fence = None;
+            }
+            i += 1;
+            continue;
+        }
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fence = Some(trimmed[..3].to_string());
+            out.push(lines[i].to_string());
+            i += 1;
+            continue;
+        }
         if lines[i].trim() == "$$" {
             if let Some(close) = (i + 1..lines.len()).find(|&j| lines[j].trim() == "$$") {
                 let latex = lines[i + 1..close].join("\n");
@@ -421,6 +438,14 @@ mod tests {
         assert!(doc.html.contains("<rect"), "rect 不应被剥离: {}", doc.html);
         assert!(doc.html.contains("<line"), "line 不应被剥离: {}", doc.html);
         assert!(doc.html.contains("fill=\"#4f8cff\""), "fill 颜色应保留: {}", doc.html);
+    }
+
+    #[test]
+    fn math_like_lines_in_code_fence_untouched() {
+        // 代码围栏内出现的 $$ 行不是公式，占位保护不应破坏围栏内容
+        let doc = parse_markdown("```\n$$\nx = 1\n$$\n```\n");
+        assert!(doc.html.contains("$$"), "围栏内的 $$ 应原样保留: {}", doc.html);
+        assert!(!doc.html.contains("math math-display"), "围栏内容不应被识别为公式: {}", doc.html);
     }
 
     #[test]
