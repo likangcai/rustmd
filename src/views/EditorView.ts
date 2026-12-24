@@ -278,7 +278,7 @@ export class EditorView {
           const active = this.host.activeTab;
           if (active) active.scrollTop = this.editor?.getScrollTop() ?? 0;
         },
-      }, { syntaxHighlight: this.host.config.editorSyntaxHighlight, fontSize: this.host.config.editorFontSize });
+      }, { syntaxHighlight: this.host.config.editorSyntaxHighlight, fontSize: this.host.config.editorFontSize, lineWrap: tab.fileType === 'markdown' });
       this.sync.attach(this.editor.view.scrollDOM, this.previewScroll);
     } else {
       this.editor.setContent(tab.content);
