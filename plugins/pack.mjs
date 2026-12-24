@@ -70,6 +70,38 @@ const PLUGINS = [
     capabilities: ['shell_integration'],
     platforms: ['windows'],
   },
+  {
+    id: 'cjk_fonts',
+    crate: 'cjk-fonts',
+    bin: `cjk-fonts${exeExt}`,
+    zipName: `cjk-fonts-v0.1.0-${platformTag}/cjk_fonts.zip`,
+    version: '0.1.0',
+    name: 'CJK 字体子集',
+    description: 'Noto CJK 字体子集：随包分发字体文件，供 typst_export 联动解决 Linux 中文 PDF 方块。',
+    category: 'PDF / 排版与字体',
+    license: 'OFL-1.1',
+    capabilities: ['cjk_fonts'],
+    platforms: ['windows', 'macos', 'linux'],
+    // 打包时下载并随包分发的字体资产（缓存于 dist/fonts-cache）
+    fonts: [
+      'https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf',
+      'https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Bold.otf',
+      'https://github.com/notofonts/noto-cjk/raw/main/Serif/OTF/SimplifiedChinese/NotoSerifCJKsc-Regular.otf',
+    ],
+  },
+  {
+    id: 'omml_word',
+    crate: 'omml-word',
+    bin: `omml-word${exeExt}`,
+    zipName: `omml-word-v0.1.0-${platformTag}/omml_word.zip`,
+    version: '0.1.0',
+    name: 'OMML 原生公式 Word',
+    description: '将 LaTeX 公式转换为 Word 原生可编辑 OMML（基础子集：分数/上下标/根号/希腊字母/常用符号）。',
+    category: 'Word 增强',
+    license: 'MIT',
+    capabilities: ['latex_to_omml'],
+    platforms: ['windows', 'macos', 'linux'],
+  },
 ];
 
 if (!fs.existsSync(dist)) fs.mkdirSync(dist, { recursive: true });
@@ -127,21 +159,44 @@ for (const p of PLUGINS) {
   const descriptorPath = path.join(dist, 'plugin.json');
   fs.writeFileSync(descriptorPath, JSON.stringify(descriptor, null, 2));
 
+  // 打包暂存目录：manifest.json + plugin.json + 可执行文件（+ 可选 fonts/ 资产子目录）
+  const staging = path.join(dist, `.staging-${p.id}`);
+  fs.rmSync(staging, { force: true, recursive: true });
+  fs.mkdirSync(staging, { recursive: true });
+  fs.copyFileSync(manifestPath, path.join(staging, 'manifest.json'));
+  fs.copyFileSync(descriptorPath, path.join(staging, 'plugin.json'));
+  fs.copyFileSync(binPath, path.join(staging, path.basename(binPath)));
+
+  // cjk_fonts：下载并随包分发 Noto CJK 字体（缓存于 dist/fonts-cache，避免重复下载）
+  if (p.fonts) {
+    const cacheDir = path.join(dist, 'fonts-cache');
+    const fontsDir = path.join(staging, 'fonts');
+    fs.mkdirSync(fontsDir, { recursive: true });
+    for (const url of p.fonts) {
+      const dest = path.join(cacheDir, path.basename(url));
+      if (!fs.existsSync(dest)) {
+        console.log(`下载字体 ${path.basename(dest)} …`);
+        execSync(`curl -L --fail -o "${dest}" "${url}"`, { stdio: 'inherit' });
+      }
+      fs.copyFileSync(dest, path.join(fontsDir, path.basename(dest)));
+    }
+  }
+
   const zipPath = path.join(dist, p.zipName.replace('/', '-'));
   fs.rmSync(zipPath, { force: true });
   console.log(`打包 ${path.basename(zipPath)}`);
-  // Windows 用 Compress-Archive；macOS/Linux 用 zip CLI（-j 扁平化，与宿主入口查找约定一致）
+  // Windows 用 Compress-Archive；macOS/Linux 用 zip CLI（递归打包暂存目录内容，保留 fonts/ 子目录）
   if (isWindows) {
     execSync(
-      `powershell -NoProfile -Command "Compress-Archive -Force -Path '${manifestPath}','${descriptorPath}','${binPath}' -DestinationPath '${zipPath}'"`,
+      `powershell -NoProfile -Command "Compress-Archive -Force -Path '${staging}\\*' -DestinationPath '${zipPath}'"`,
       { stdio: 'inherit' },
     );
   } else {
-    execSync(
-      `zip -j -q '${zipPath}' '${manifestPath}' '${descriptorPath}' '${binPath}'`,
-      { stdio: 'inherit' },
-    );
+    execSync(`cd '${staging}' && zip -q -r '${zipPath}' .`, { stdio: 'inherit' });
   }
+  fs.rmSync(staging, { force: true, recursive: true });
+  fs.rmSync(manifestPath);
+  fs.rmSync(descriptorPath);
   fs.rmSync(manifestPath);
   fs.rmSync(descriptorPath);
 

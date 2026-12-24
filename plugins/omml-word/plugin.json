@@ -1,0 +1,7 @@
+{
+  "protocolVersion": 2,
+  "entry": "omml-word.exe",
+  "capabilities": ["latex_to_omml"],
+  "timeoutSecs": 60,
+  "description": "LaTeX 数学公式转 Word 原生可编辑 OMML（基础子集转换器）"
+}
