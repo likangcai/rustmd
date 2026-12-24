@@ -102,6 +102,9 @@ pub struct AppConfig {
     pub preview_debounce_ms: u32,
     pub editor_font_size: u32,
     pub preview_zoom: f32,
+    /// 编辑器分栏比例（编辑区宽度占比 0.2–0.8），拖拽分栏后持久化
+    #[serde(default)]
+    pub editor_split_ratio: f32,
     pub default_export_dir: Option<String>,
     pub large_doc_threshold_kb: u32,
     pub default_pdf_engine: PdfEngine,
@@ -135,6 +138,7 @@ impl Default for AppConfig {
             preview_debounce_ms: 800,
             editor_font_size: 14,
             preview_zoom: 1.0,
+            editor_split_ratio: 0.5,
             default_export_dir: None,
             large_doc_threshold_kb: 500,
             default_pdf_engine: PdfEngine::WebView,
@@ -158,6 +162,10 @@ impl AppConfig {
             self.preview_zoom = 1.0;
         }
         self.preview_zoom = self.preview_zoom.clamp(0.5, 2.5);
+        if !self.editor_split_ratio.is_finite() {
+            self.editor_split_ratio = 0.5;
+        }
+        self.editor_split_ratio = self.editor_split_ratio.clamp(0.2, 0.8);
         self.large_doc_threshold_kb = self.large_doc_threshold_kb.clamp(50, 10_000);
         let norm_ext = |s: &String| {
             let t = s.trim().to_lowercase();

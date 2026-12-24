@@ -533,13 +533,14 @@ function buildMainMenu(ctx: InsertContext, entries: MenuEntry[]): HTMLElement {
       row.append(h('span', { class: 'insert-arrow', text: '›' }));
       row.addEventListener('click', (e) => {
         e.stopPropagation();
+        // 先取行位置：closePanel 会把主菜单移出 DOM，之后的 rect 将全为 0，导致拾取面板落到左上角
+        const rect = row.getBoundingClientRect();
         closePanel();
         const picker = buildPickerPanel(entry.label, entry.categories, (ch) => {
           ctx.insert(ch);
           closePanel();
         });
         registerPanel(picker);
-        const rect = row.getBoundingClientRect();
         picker.style.left = `${Math.max(8, rect.right + 4)}px`;
         picker.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - picker.offsetHeight - 8))}px`;
       });

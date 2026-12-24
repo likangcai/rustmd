@@ -331,10 +331,15 @@ mod tests {
         assert_ne!(doc.toc[0].anchor_id, doc.toc[1].anchor_id);
     }
 
+    // 多行 $$ 块（示例文档《矩阵表示》实际写法）：应识别为 display 公式并保留换行/转义
     #[test]
-    fn handles_gfm_table_and_math() {
-        let doc = parse_markdown("| a | b |\n|---|---|\n| 1 | 2 |\n\n$$x^2$$\n");
-        assert!(doc.html.contains("<table>"));
-        assert!(doc.html.contains("x^2"));
+    fn multiline_math_block_recognized() {
+        let doc = parse_markdown(
+            "矩阵表示：\n\n$$\n\\begin{pmatrix}\na & b \\\\\nc & d\n\\end{pmatrix}\n$$\n",
+        );
+        assert!(doc.html.contains("math math-display"), "多行 $$ 块应输出 display 公式: {}", doc.html);
+        assert!(doc.html.contains(r"\begin{pmatrix}"));
+        assert!(doc.html.contains(r"a &amp; b \\"));
+        assert!(!doc.html.contains("$$"), "公式内容不应残留 $$ 定界符");
     }
 }

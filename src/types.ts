@@ -21,6 +21,7 @@ export interface AppConfig {
   previewDebounceMs: number;
   editorFontSize: number;
   previewZoom: number;
+  editorSplitRatio: number;
   defaultExportDir: string | null;
   largeDocThresholdKb: number;
   defaultPdfEngine: PdfEngine;
