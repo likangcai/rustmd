@@ -8,8 +8,8 @@ use crate::io::{encoding, path as path_util, watch};
 use crate::md::parser::{parse_markdown as parse_md, FrontmatterEntry, ParsedDoc};
 use crate::platform::updater::{check_update as check_for_update, UpdateInfo};
 use crate::plugins::manifest::{
-    builtin_catalog, compare_version, compatibility_issue, download_url_candidates, group_latest,
-    current_platform, PluginSourceIndex, SourceKind, PluginCard, PluginStatus, PLUGIN_API_VERSION,
+    compare_version, compatibility_issue, download_url_candidates, group_latest,
+    PluginSourceIndex, SourceKind, PluginCard, PluginStatus,
 };
 use crate::plugins::{installer, runtime};
 use crate::state::{AppConfig, AppState, ConvertJob, RecentFile};

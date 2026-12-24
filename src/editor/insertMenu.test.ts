@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { buildInsertMenu, buildStaticToc, EMOJI_CATEGORIES, CHAR_CATEGORIES, type LeafItem } from './insertMenu';
+import { buildInsertMenu, buildMainMenu, buildStaticToc, EMOJI_CATEGORIES, CHAR_CATEGORIES, type LeafItem } from './insertMenu';
 import type { TocItem } from '../types';
+
+describe('代码块下拉彩色徽标', () => {
+  it('顶层叶子条目渲染彩色语言徽标而非灰色文本', () => {
+    const menu = buildMainMenu({ insert: () => {} } as never, [
+      { label: 'JavaScript', icon: 'JS', iconBg: '#f0db4f', iconColor: '#323330', lang: 'javascript', run: () => {} },
+      { label: 'SQL', icon: '🗄', lang: 'sql', run: () => {} },
+    ]);
+    const badge = menu.querySelector('.lang-badge');
+    expect(badge, '带 iconBg 的条目应渲染 lang-badge 徽标').toBeTruthy();
+    expect((badge as HTMLElement).style.background).toBe('rgb(240, 219, 79)');
+    expect(menu.querySelectorAll('.lang-badge').length).toBe(1);
+  });
+});
 
 describe('插入菜单数据完整性', () => {
   const menu = buildInsertMenu();

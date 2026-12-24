@@ -546,11 +546,17 @@ function openPickerFor(category: string, ctx: InsertContext) {
   panel.style.top = `${Math.max(8, (window.innerHeight - panel.offsetHeight) / 3)}px`;
 }
 
-function buildMainMenu(ctx: InsertContext, entries: MenuEntry[]): HTMLElement {
+export function buildMainMenu(ctx: InsertContext, entries: MenuEntry[]): HTMLElement {
   const menu = h('div', { class: 'insert-menu' });
   for (const entry of entries) {
     const row = h('button', { class: 'insert-row' });
-    row.append(h('span', { class: 'insert-icon', text: entry.icon }), h('span', { class: 'insert-label', text: entry.label }));
+    // 顶层叶子条目（如代码块语言列表直接作为下拉项）同样走彩色徽标——
+    // 此前 iconSpan 只在二级子菜单分支生效，顶层条目永远是灰色纯文本图标
+    if (!isPicker(entry) && !isSubMenu(entry)) {
+      row.append(iconSpan(entry), h('span', { class: 'insert-label', text: entry.label }));
+    } else {
+      row.append(h('span', { class: 'insert-icon', text: entry.icon }), h('span', { class: 'insert-label', text: entry.label }));
+    }
     if (isPicker(entry)) {
       row.append(h('span', { class: 'insert-arrow', text: '›' }));
       const picker = buildPickerPanel(entry.label, entry.categories, (ch) => {
