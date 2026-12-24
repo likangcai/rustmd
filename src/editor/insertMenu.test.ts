@@ -5,8 +5,8 @@ import type { TocItem } from '../types';
 describe('代码块下拉彩色徽标', () => {
   it('顶层叶子条目渲染彩色语言徽标而非灰色文本', () => {
     const menu = buildMainMenu({ insert: () => {} } as never, [
-      { label: 'JavaScript', icon: 'JS', iconBg: '#f0db4f', iconColor: '#323330', lang: 'javascript', run: () => {} },
-      { label: 'SQL', icon: '🗄', lang: 'sql', run: () => {} },
+      { label: 'JavaScript', icon: 'JS', iconBg: '#f0db4f', iconColor: '#323330', run: () => {} },
+      { label: 'SQL', icon: '🗄', run: () => {} },
     ]);
     const badge = menu.querySelector('.lang-badge');
     expect(badge, '带 iconBg 的条目应渲染 lang-badge 徽标').toBeTruthy();
