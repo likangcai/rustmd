@@ -26,6 +26,7 @@ export class EditorView {
   private previewPane: HTMLElement;
   private previewScroll: HTMLElement;
   private previewDoc: HTMLElement;
+  private splitter: HTMLElement;
   private htmlHost: HTMLElement;
   private htmlFrame: HTMLIFrameElement;
   private pdfHost: HTMLElement;
@@ -83,6 +84,28 @@ export class EditorView {
     this.htmlHost = h('div', { class: 'html-host hidden' }, this.htmlFrame);
     this.previewPane = h('div', { class: 'preview-pane' }, this.previewScroll);
     this.preview = new PreviewRenderer(this.previewDoc);
+    // 可拖拽分栏：编辑区宽度占比持久化（0.2–0.8），任意窗口宽度自适应
+    this.splitter = h('div', { class: 'pane-splitter', title: '拖动调整分栏宽度' });
+    this.splitter.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      const main = this.splitter.parentElement as HTMLElement;
+      const rect = main.getBoundingClientRect();
+      document.body.classList.add('splitting');
+      const onMove = (ev: PointerEvent) => {
+        this.applySplitRatio((ev.clientX - rect.left) / rect.width);
+      };
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        document.body.classList.remove('splitting');
+        const ratio = Number(this.editorPane.style.flexBasis.replace('%', '')) / 100;
+        if (Number.isFinite(ratio) && ratio > 0) {
+          void this.host.updateConfig({ editorSplitRatio: ratio });
+        }
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
 
     this.tocPanel = new TocPanel((item) => this.jumpToToc(item));
     this.fileTree = new FileTree((path) => this.host.openPath(path));
@@ -128,7 +151,7 @@ export class EditorView {
       h('div', { class: 'spacer' }),
       this.statusRight,
     );
-    const body = h('div', { class: 'editor-body' }, this.sidebar, h('div', { class: 'editor-main' }, this.editorPane, this.previewPane, this.pdfHost, this.htmlHost));
+    const body = h('div', { class: 'editor-body' }, this.sidebar, h('div', { class: 'editor-main' }, this.editorPane, this.splitter, this.previewPane, this.pdfHost, this.htmlHost));
     this.element = h('div', { class: 'editor-shell' }, this.tabsWrap, this.toolbar, body, statusbar);
 
     this.sync = new ScrollSync({
@@ -397,9 +420,22 @@ export class EditorView {
     // HTML 文件阅读模式 → 沙箱 iframe 渲染网页
     this.htmlHost.classList.toggle('hidden', !readingHtml);
     if (readingHtml && tab) this.htmlFrame.srcdoc = tab.content;
+    // 分隔条仅在左右双栏同时可见（split 模式）时显示
+    const panesVisible =
+      !this.editorPane.classList.contains('hidden') && !this.previewPane.classList.contains('hidden');
+    this.splitter.classList.toggle('hidden', !panesVisible);
     this.sidebar.classList.toggle('collapsed', !this.sidebarVisible || isPdf);
     this.enabledSync = effectiveMode === 'split' && tab?.fileType === 'markdown';
     this.sync.setEnabled(this.enabledSync);
+  }
+
+  /** 应用编辑区分栏比例（编辑区宽度占比，0.2–0.8），预览区占满剩余空间。 */
+  private applySplitRatio(ratio: number) {
+    if (!Number.isFinite(ratio)) {
+      return;
+    }
+    const clamped = Math.min(0.8, Math.max(0.2, ratio));
+    this.editorPane.style.flex = `0 0 ${(clamped * 100).toFixed(2)}%`;
   }
 
   private applyZoom(zoom: number) {
@@ -700,6 +736,7 @@ export class EditorView {
       const cfg = this.host.config;
       this.editor?.setSyntaxHighlight(cfg.editorSyntaxHighlight);
       this.editor?.setFontSize(cfg.editorFontSize);
+      this.applySplitRatio(cfg.editorSplitRatio);
       this.applyZoom(cfg.previewZoom);
       applyTheme(cfg.theme, cfg.uiFontScale);
       const themeBtn = this.statusRight.querySelector<HTMLButtonElement>('button[title="切换主题"], button[title="Switch Theme"]');

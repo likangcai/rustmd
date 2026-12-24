@@ -1,7 +1,7 @@
 {
   "name": "rustmd",
   "private": true,
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "本地优先、跨平台、轻量化的 Markdown 编辑预览与多格式转换工作台",
   "author": "影子（Yingzi）",
   "license": "MIT",

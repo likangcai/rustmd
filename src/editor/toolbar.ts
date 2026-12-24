@@ -76,9 +76,13 @@ export function buildToolbar(getCtx: () => InsertContext | null): HTMLElement {
   bar.append(buildDropdownButton('列表', listItems, getCtx));
 
   // —— 代码块 ——
-  const codeItems: LeafItem[] = CODE_LANGS.map(({ label, lang }) => ({
+  // 保留每语言的彩色 monogram 徽标（icon/iconBg/iconColor），此前硬编码 '</>' 导致全部图标退化
+  const codeItems: LeafItem[] = CODE_LANGS.map(({ label, icon, iconBg, iconColor, lang }) => ({
     label,
-    icon: '</>',
+    icon,
+    iconBg,
+    iconColor,
+    lang,
     run: (c: InsertContext) =>
       c.wrap(`\n\`\`\`${lang ?? ''}\n`, '\n```\n', '代码'),
   }));

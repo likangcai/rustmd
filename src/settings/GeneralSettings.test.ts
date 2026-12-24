@@ -15,6 +15,7 @@ const BASE: AppConfig = {
   previewDebounceMs: 800,
   editorFontSize: 14,
   previewZoom: 1,
+  editorSplitRatio: 0.5,
   defaultExportDir: null,
   largeDocThresholdKb: 500,
   defaultPdfEngine: 'webView',

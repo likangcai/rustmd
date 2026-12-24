@@ -265,6 +265,11 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .editor-host .cm-editor { height: 100%; font-size: calc(var(--editor-font-size, 14px) * 1px); }
 .editor-host .cm-editor.cm-focused { outline: none; }
 .editor-host .cm-scroller { font-family: var(--font-mono); line-height: 1.65; overscroll-behavior: contain; }
+/* 可拖拽分栏分隔条：hover/拖动时高亮，仅在 split 模式显示 */
+.pane-splitter { width: 6px; flex: none; cursor: col-resize; border-left: 1px solid var(--border); transition: background .12s ease; }
+.pane-splitter:hover { background: var(--accent-soft); }
+.pane-splitter.hidden { display: none; }
+body.splitting { cursor: col-resize; user-select: none; }
 .editor-host .cm-gutters { border-right: 1px solid var(--border); background: var(--surface); color: var(--text-faint); }
 .editor-host .cm-activeLine { background: var(--surface-2); }
 .editor-host .cm-activeLineGutter { background: var(--surface-2); color: var(--text); }
@@ -300,7 +305,11 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .md-preview pre, .md-preview table { max-width: 100%; }
 .mermaid-rendered { max-width: 100%; overflow-x: auto; }
 .mermaid-rendered svg { max-width: 100%; height: auto; }
+/* 公式渲染：display 公式块级居中，行内公式基线对齐，横向溢出可滚动 */
 .math-rendered { overflow-x: auto; max-width: 100%; }
+.math-rendered.display { display: block; text-align: center; margin: 10px 0; }
+.math-rendered .katex-display { margin: 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.math-rendered .katex { font-size: 1.1em; }
 .tree-up { color: var(--accent); font-weight: 600; margin-bottom: 4px; }
 .md-preview .md-gutter-line {
   display: inline-block; min-width: 3em; margin-right: 8px; text-align: right;
