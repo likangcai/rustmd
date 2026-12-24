@@ -1,0 +1,12 @@
+[package]
+name = "cjk-fonts"
+version = "0.1.0"
+edition = "2021"
+license = "OFL-1.1"
+description = "Noto CJK 字体子集 sidecar：校验并枚举随包分发的 CJK 字体，供 typst_export 联动"
+
+[dependencies]
+
+[profile.release]
+strip = true
+lto = true

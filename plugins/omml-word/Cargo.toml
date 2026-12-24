@@ -1,0 +1,12 @@
+[package]
+name = "omml-word"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "LaTeX 数学公式转 Word 原生可编辑 OMML（基础子集转换器）"
+
+[dependencies]
+
+[profile.release]
+strip = true
+lto = true

@@ -1,0 +1,7 @@
+{
+  "protocolVersion": 2,
+  "entry": "cjk-fonts.exe",
+  "capabilities": ["cjk_fonts"],
+  "timeoutSecs": 60,
+  "description": "Noto CJK 字体子集：随包分发字体文件，供 typst_export 联动（--font-dir）"
+}

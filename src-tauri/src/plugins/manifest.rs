@@ -344,7 +344,7 @@ pub fn builtin_catalog() -> Vec<PluginManifest> {
         PluginManifest {
             id: "omml_word".into(),
             name: "OMML 原生公式 Word".into(),
-            description: "将 LaTeX 公式转换为 Word 原生可编辑 OMML，Mermaid 栅格化为 2x PNG。".into(),
+            description: "将 LaTeX 公式转换为 Word 原生可编辑 OMML（基础子集：分数/上下标/根号/希腊字母/常用符号）。".into(),
             category: "Word 增强".into(),
             version: "0.1.0".into(),
             api_version: PLUGIN_API_VERSION,

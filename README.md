@@ -48,8 +48,8 @@ rustmd 以 **纯 `.md` 文件为真相**（Git diff 友好，不采用私有容�
 | `typst_export` | PDF / SVG / PNG 稳定，HTML 实验性 | **已发布**：Typst 统一插件，检测到 Typst CLI 时编译；与 `cjk_fonts` 联动解决中文 PDF |
 | `convert_md` | 文件转 MD 批量队列 | **已发布**：docx / EPUB / HTML → Markdown |
 | `shell_integration` | 右键菜单集成 | **已发布**：资源管理器「用 rustmd 打开」 |
-| `cjk_fonts` | Noto CJK 子集字体 | 待发布（Linux 中文 PDF 方块修复） |
-| `omml_word` | 原生可编辑 OMML 公式 | 待发布（封装 `tex2word-math`） |
+| `cjk_fonts` | Noto CJK 子集字体 | **已实现**：随包分发字体 sidecar，与 `typst_export` 联动解决 Linux 中文 PDF |
+| `omml_word` | 原生可编辑 OMML 公式 | **已实现**：LaTeX 基础子集转换器（分数/上下标/根号/希腊字母/常用符号） |
 
 > **不静默下载大体积插件**：设置页「插件管理」是显式主入口；场景内首次触发仅弹「安装并继续 / 仅打开插件管理 / 取消」提示。
 
