@@ -439,6 +439,12 @@ class App implements AppHost {
       const next = Math.max(0.5, Math.min(2, this.config.previewZoom + (e.deltaY < 0 ? 0.05 : -0.05)));
       void this.updateConfig({ previewZoom: next });
     }, { passive: false });
+    // 兜底：scrollIntoView/focus 会连带滚动隐藏溢出的 body，多标签溢出时造成整窗右移。
+    // 捕获阶段监听一切滚动，一旦根节点出现横向偏移立即归零（不影响内部滚动容器）。
+    window.addEventListener('scroll', () => {
+      if (document.documentElement.scrollLeft !== 0) document.documentElement.scrollLeft = 0;
+      if (document.body.scrollLeft !== 0) document.body.scrollLeft = 0;
+    }, true);
   }
 }
 
