@@ -290,14 +290,16 @@ export class EditorView {
     );
     this.editor.setFontSize(this.host.config.editorFontSize);
     this.editor.setReadOnly(tab.readOnly);
+    // 编辑器跨标签复用，换行模式必须随文件类型切换（Markdown 换行 / 代码横向滚动）
+    this.editor.setLineWrap(tab.fileType === 'markdown');
     this.switching = false;
 
     this.applyMode(tab.mode);
-    // 模式可能被外部（如 Ctrl+E 快捷键）修改，状态栏高亮必须同步刷新
-    this.renderStatus();
     this.applyZoom(this.host.config.previewZoom);
     this.sidebarVisible = tab.fileType === 'folder' ? true : this.host.config.showTocOnStartup;
     this.sidebar.classList.toggle('collapsed', !this.sidebarVisible);
+    // 状态栏刷新必须在 sidebarVisible 更新之后：目录按钮高亮依赖最新侧栏状态
+    this.renderStatus();
     this.editorHost.classList.toggle('txt-editor', tab.fileType === 'text');
 
     if (tab.fileType === 'folder') {

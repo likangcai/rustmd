@@ -43,6 +43,7 @@ export class CodeEditor {
   private syntaxComp = new Compartment();
   private readOnlyComp = new Compartment();
   private themeComp = new Compartment();
+  private wrapComp = new Compartment();
   private suppressChange = false;
   /** 文档语法模式：markdown 渲染栈 / 按扩展名的代码语言 / 纯文本 */
   private syntaxMode: { kind: 'markdown' } | { kind: 'code'; ext: string | null } = { kind: 'markdown' };
@@ -64,8 +65,8 @@ export class CodeEditor {
         history(),
         bracketMatching(),
         highlightSelectionMatches(),
-        // Markdown 自动换行：长行不再横向无限延伸撑破布局
-        ...(options.lineWrap ? [EditorView.lineWrapping] : []),
+        // Markdown 自动换行：长行不再横向无限延伸撑破布局；经 Compartment 随标签类型切换
+        this.wrapComp.of(options.lineWrap ? EditorView.lineWrapping : []),
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
         syntaxHighlighting(highlightStyle),
         this.syntaxComp.of(
@@ -167,6 +168,11 @@ export class CodeEditor {
 
   setReadOnly(readOnly: boolean) {
     this.view.dispatch({ effects: this.readOnlyComp.reconfigure([EditorState.readOnly.of(readOnly)]) });
+  }
+
+  /** 按文件类型切换自动换行（Markdown 换行，代码文件横向滚动）。 */
+  setLineWrap(on: boolean) {
+    this.view.dispatch({ effects: this.wrapComp.reconfigure(on ? EditorView.lineWrapping : []) });
   }
 
   getTopLine(): number {
