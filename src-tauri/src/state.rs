@@ -2,9 +2,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
-use crate::plugins::manifest::{InstalledPlugins, PluginStatus};
+use crate::plugins::manifest::{InstalledPlugins, PluginManifest, PluginStatus};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -210,6 +211,42 @@ pub struct AppState {
     pub recent_path: Mutex<Option<PathBuf>>,
     pub plugins_path: Mutex<Option<PathBuf>>,
     pub initial_path: Mutex<Option<String>>,
+    /// 社区源清单缓存（TTL 5 分钟）：避免每次打开插件管理页都实时抓取
+    pub source_cache: Mutex<Option<SourceCache>>,
+}
+
+/// 社区源清单缓存条目：记录抓取时间与来源列表，来源列表变化即失效。
+pub struct SourceCache {
+    pub fetched_at: Instant,
+    pub sources: Vec<String>,
+    pub manifests: Vec<PluginManifest>,
+    pub warnings: Vec<String>,
+}
+
+const SOURCE_CACHE_TTL: Duration = Duration::from_secs(300);
+
+impl AppState {
+    /// 官方清单 + 社区源合并目录（带 TTL 缓存）。来源列表与缓存时不一致即强制刷新。
+    pub fn merged_plugin_catalog(
+        &self,
+        sources: &[String],
+    ) -> (Vec<PluginManifest>, Vec<String>) {
+        let mut cache = self.source_cache.lock().unwrap();
+        if let Some(entry) = cache.as_ref() {
+            if entry.fetched_at.elapsed() < SOURCE_CACHE_TTL && entry.sources == sources {
+                return (entry.manifests.clone(), entry.warnings.clone());
+            }
+        }
+        let (manifests, warnings) =
+            crate::plugins::installer::plugin_catalog_with_sources(sources);
+        *cache = Some(SourceCache {
+            fetched_at: Instant::now(),
+            sources: sources.to_vec(),
+            manifests: manifests.clone(),
+            warnings: warnings.clone(),
+        });
+        (manifests, warnings)
+    }
 }
 
 impl AppState {
@@ -222,6 +259,7 @@ impl AppState {
             recent_path: Mutex::new(None),
             plugins_path: Mutex::new(None),
             initial_path: Mutex::new(None),
+            source_cache: Mutex::new(None),
         }
     }
 

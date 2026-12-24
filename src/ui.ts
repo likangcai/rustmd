@@ -103,6 +103,62 @@ export function showDialog(
   });
 }
 
+/** 应用内输入对话框：替代 window.prompt，支持回车确认、Esc 取消。返回 null 表示取消。 */
+export function showInputDialog(
+  title: string,
+  message: string,
+  placeholder = '',
+  confirmLabel = '确定',
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const close = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      backdrop.remove();
+      document.removeEventListener('keydown', onKey);
+      resolve(value);
+    };
+    const input = h('input', {
+      class: 'input',
+      type: 'text',
+      placeholder,
+      style: 'width:100%',
+    }) as HTMLInputElement;
+    const confirm = () => {
+      const v = input.value.trim();
+      close(v || null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter') confirm();
+      else if (e.key === 'Escape') close(null);
+    };
+    const actions = h(
+      'div',
+      { class: 'dialog-actions' },
+      h('button', { class: 'btn primary', text: confirmLabel, onclick: confirm }),
+      h('button', { class: 'btn', text: '取消', onclick: () => close(null) }),
+    );
+    const dialog = h(
+      'div',
+      { class: 'dialog' },
+      h('h3', { text: title }),
+      h('p', { text: message }),
+      input,
+      actions,
+    );
+    const backdrop = h('div', { class: 'dialog-backdrop' });
+    backdrop.append(dialog);
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) close(null);
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.append(backdrop);
+    // 弹出即聚焦，方便直接粘贴地址
+    queueMicrotask(() => input.focus());
+  });
+}
+
 export async function pickFiles(
   multiple = true,
   filters?: { name: string; extensions: string[] }[],
