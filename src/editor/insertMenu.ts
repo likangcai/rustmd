@@ -561,9 +561,17 @@ function buildMainMenu(ctx: InsertContext, entries: MenuEntry[]): HTMLElement {
         btn.prepend(iconSpan(item));
         btn.append(h('span', { class: 'insert-label', text: item.label }));
       }
+      // 从 DOM 移除子菜单时必须同步清理 openPanels，否则 includes 判定会把
+      // 已脱离 DOM 的失效面板误认为仍在展示，导致子菜单无法重新挂载
+      const detachSub = () => {
+        sub.remove();
+        openPanels = openPanels.filter((p) => p !== sub);
+      };
       row.addEventListener('mouseenter', () => {
         // 二级子菜单挂到 body 层：主菜单是 overflow-y 滚动容器，挂在内部会被裁剪而无法飞出
         document.querySelectorAll('.insert-submenu').forEach((o) => o.remove());
+        // 清理已被移出 DOM 的失效面板记录，防止 includes 误判
+        openPanels = openPanels.filter((p) => p.isConnected);
         const rect = row.getBoundingClientRect();
         const subW = sub.offsetWidth || 240;
         const spaceRight = window.innerWidth - rect.right;
@@ -576,12 +584,12 @@ function buildMainMenu(ctx: InsertContext, entries: MenuEntry[]): HTMLElement {
       // 鼠标离开行/子菜单 120ms 后仍未悬停则收起
       row.addEventListener('mouseleave', () => {
         window.setTimeout(() => {
-          if (!sub.matches(':hover')) sub.remove();
+          if (!sub.matches(':hover')) detachSub();
         }, 120);
       });
       sub.addEventListener('mouseleave', () => {
         window.setTimeout(() => {
-          if (!row.matches(':hover') && !sub.matches(':hover')) sub.remove();
+          if (!row.matches(':hover') && !sub.matches(':hover')) detachSub();
         }, 120);
       });
     } else {

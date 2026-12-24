@@ -329,13 +329,26 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .statusbar {
   height: 28px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px;
   background: var(--surface); border-top: 1px solid var(--border); font-size: .78em; color: var(--text-muted);
-  user-select: none;
+  user-select: none; overflow: hidden;
 }
+/* 左侧统计允许收缩（最不重要），保证右侧功能按钮在窄窗口下不被裁剪 */
+.statusbar .status-left { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.statusbar .status-right { flex: none; }
 .statusbar .status-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.statusbar button.status-btn { color: var(--text-muted); padding: 2px 6px; border-radius: 4px; }
+.statusbar .sep { width: 1px; height: 14px; background: var(--border); flex: none; }
+.statusbar button.status-btn { color: var(--text-muted); padding: 2px 6px; border-radius: 4px; flex: none; }
 .statusbar button.status-btn:hover { background: var(--surface-hover); color: var(--text); }
 .statusbar button.status-btn.active { color: var(--accent); background: var(--accent-soft); }
-.statusbar input[type="range"] { width: 76px; accent-color: var(--accent); }
+.statusbar input[type="range"] { width: 76px; accent-color: var(--accent); flex: none; }
+/* 窄窗口下优先隐藏低频控件：缩放滑块 */
+@media (max-width: 1100px) {
+  .statusbar input[type="range"] { display: none; }
+}
+@media (max-width: 900px) {
+  .statusbar { gap: 4px; padding: 0 8px; }
+  .statusbar .zoom-pct { display: none; }
+  .statusbar .sep { display: none; }
+}
 
 /* Convert view */
 .convert-shell { flex: 1; display: flex; flex-direction: column; padding: 26px 34px; gap: 20px; overflow: auto; }

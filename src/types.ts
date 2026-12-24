@@ -121,6 +121,9 @@ export interface PluginManifest {
   formats?: PluginFormat[] | null;
   requires?: string[] | null;
   publishedAt?: string | null;
+  changelog?: string | null;
+  source?: string | null;
+  assetPlatformAware?: boolean;
 }
 
 export interface TypstExportResult {
@@ -144,6 +147,8 @@ export interface PluginCard {
   manifest: PluginManifest;
   status: PluginStatus;
   compatible: boolean;
+  history: PluginManifest[];
+  sourceKind: 'official' | 'community';
 }
 
 export type ConvertStatus = 'pending' | 'running' | 'success' | 'failed' | 'cancelled';

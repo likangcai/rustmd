@@ -22,12 +22,17 @@ const dist = path.join(root, 'dist');
 const skipBuild = process.argv.includes('--skip-build');
 const API_VERSION = 1;
 
+// 平台架构标签（os-arch），如 windows-x86_64；zipName 中以 ${platformTag} 占位
+const osTag = { win32: 'windows', darwin: 'macos', linux: 'linux' }[process.platform] ?? process.platform;
+const archTag = { x64: 'x86_64', arm64: 'aarch64' }[process.arch] ?? process.arch;
+const platformTag = `${osTag}-${archTag}`;
+
 const PLUGINS = [
   {
     id: 'typst_export',
     crate: 'typst-export',
     bin: 'typst-export.exe',
-    zipName: 'typst-export-v0.1.1/typst_export.zip',
+    zipName: `typst-export-v0.1.1-${platformTag}/typst_export.zip`,
     version: '0.1.1',
     name: 'Typst 排版导出',
     description: 'Markdown → Typst 源文件；检测到 Typst CLI 时编译 PDF / SVG / PNG（多页 PNG 打包 ZIP）。',
@@ -40,7 +45,7 @@ const PLUGINS = [
     id: 'convert_md',
     crate: 'convert-md',
     bin: 'convert-md.exe',
-    zipName: 'convert-md-v0.1.1/convert_md.zip',
+    zipName: `convert-md-v0.1.1-${platformTag}/convert_md.zip`,
     version: '0.1.1',
     name: '文件转 MD 引擎',
     description: 'Word(.docx) / EPUB / HTML → Markdown 基础转换（标题、粗斜体、列表、表格、超链接）。',
@@ -53,7 +58,7 @@ const PLUGINS = [
     id: 'shell_integration',
     crate: 'shell-integration',
     bin: 'shell-integration.exe',
-    zipName: 'shell-integration-v0.1.1/shell_integration.zip',
+    zipName: `shell-integration-v0.1.1-${platformTag}/shell_integration.zip`,
     version: '0.1.1',
     name: '右键 Shell 集成',
     description: '在 Windows 资源管理器右键菜单中添加「用 rustmd 打开」（add/remove/status）。',
@@ -87,7 +92,8 @@ for (const p of PLUGINS) {
     version: p.version,
     apiVersion: API_VERSION,
     platforms: p.platforms,
-    downloadUrl: `https://github.com/likangcai/rustmd/releases/download/plugins/${p.zipName}`,
+    // GitHub Release 资产为扁平命名，不允许子目录：zipName 中的 / 打包时替换为 -
+    downloadUrl: `https://github.com/likangcai/rustmd/releases/download/plugins/${p.zipName.replace('/', '-')}`,
     sizeBytes: exeSize,
     installedSizeBytes: exeSize,
     sha256: '',
@@ -139,4 +145,4 @@ for (const p of PLUGINS) {
   console.log(`//   installed_size_bytes: ${(binSize / 1024).toFixed(0)} * 1024,`);
 }
 console.log('\nsha256 见上方输出（写入各 catalog 条目的 sha256 字段以启用官方哈希校验）。');
-console.log(`发布步骤：在 GitHub Releases 创建 tag 为 plugins 的 Release，上传 plugins/dist/ 下的全部 zip。`);
+console.log(`发布步骤：在 GitHub Releases 创建 tag 为 plugins 的 Release，上传 plugins/dist/ 下的全部 zip（扁平命名：<crate>-v<version>-<os>-<arch>.zip，与 builtin_catalog 的 download_url_candidates 平台化候选一一对应）。`);
