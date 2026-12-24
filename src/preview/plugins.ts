@@ -67,6 +67,44 @@ export function quoteCjkInXychart(code: string): string {
 
 const CJK_CHAR = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff01-\uff60]/;
 
+interface SankeyAliases {
+  source: string;
+  mapping: Map<string, string>;
+}
+
+/**
+ * sankey 的 CSV 词法器不支持中文节点名（裸写/加引号均失败）：
+ * 为含中文的节点生成 ASCII 别名（N1/N2…）用于渲染，渲染后再把 SVG 标签替换回原文。
+ */
+function extractSankeyAliases(code: string): SankeyAliases | null {
+  if (!/^\s*sankey(-beta)?\s*$/m.test(code)) return null;
+  const mapping = new Map<string, string>();
+  const source = code
+    .split('\n')
+    .map((line) => {
+      if (!line.includes(',')) return line;
+      const cells = line.split(',').map((cell) => {
+        const t = cell.trim();
+        if (!t || !CJK_CHAR.test(t)) return cell;
+        if (!mapping.has(t)) mapping.set(t, `N${mapping.size + 1}`);
+        return `"${mapping.get(t)}"`;
+      });
+      return cells.join(',');
+    })
+    .join('\n');
+  if (mapping.size === 0) return null;
+  return { source, mapping };
+}
+
+/** 把渲染出的 SVG 中的 ASCII 别名替换回原始中文标签。 */
+function restoreSankeyLabels(svg: string, mapping: Map<string, string>): string {
+  let out = svg;
+  for (const [alias, original] of mapping) {
+    out = out.split(`>${alias}<`).join(`>${original}<`);
+  }
+  return out;
+}
+
 function quoteBareCjk(segment: string): string {
   let out = '';
   let token = '';
@@ -115,8 +153,13 @@ export async function enhanceMermaid(root: HTMLElement): Promise<void> {
       if (!pre) continue;
       const id = `mmd-${Date.now()}-${idx++}`;
       try {
-        // xychart-beta 的词法器不接受未加引号的中文，渲染前自动补引号
-        const { svg } = await mermaid.render(id, quoteCjkInXychart(code.textContent ?? ''));
+        // xychart-beta 的词法器不接受未加引号的中文，渲染前自动补引号；
+        // sankey 的 CSV 词法器不支持中文节点名，用 ASCII 别名渲染后再把 SVG 标签替换回原文
+        const raw = code.textContent ?? '';
+        const sankeyAliases = extractSankeyAliases(raw);
+        const source = sankeyAliases ? sankeyAliases.source : quoteCjkInXychart(raw);
+        const { svg: svgText } = await mermaid.render(id, source);
+        const svg = sankeyAliases ? restoreSankeyLabels(svgText, sankeyAliases.mapping) : svgText;
         const wrap = h('div', { class: 'mermaid-rendered' });
         wrap.innerHTML = svg;
         pre.replaceWith(wrap);

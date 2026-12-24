@@ -373,7 +373,7 @@ export function buildInsertMenu(): MenuEntry[] {
           icon: '🎨',
           run: (c) =>
             c.insert(
-              '\n```mermaid\nsankey-beta\n\n原油进口,炼油,504.287\n原油,液体燃料,611.99\n煤炭,固体燃料,75.571\n电网,工业,342.165\n```\n',
+              '\n```mermaid\nsankey\n\n原油进口,炼油,504.287\n原油,液体燃料,611.99\n煤炭,固体燃料,75.571\n电网,工业,342.165\n```\n',
             ),
         },
       ],

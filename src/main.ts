@@ -394,11 +394,10 @@ class App implements AppHost {
         e.preventDefault();
         this.showSettings();
       } else if (key === 'e' && this.router.current === 'editor' && this.activeTab?.fileType === 'markdown') {
-        // Ctrl/Cmd+E 切换阅读/编辑
+        // Ctrl/Cmd+E 切换阅读/编辑（走 setMode 保证状态栏高亮同步）
         e.preventDefault();
         const tab = this.activeTab;
-        tab.mode = tab.mode === 'reading' ? 'split' : 'reading';
-        void this.editorView.render();
+        this.editorView.setMode(tab.mode === 'reading' ? 'split' : 'reading');
       } else if (key === 'w' && this.router.current === 'editor' && this.activeTabId) {
         // Ctrl/Cmd+W 关闭标签
         e.preventDefault();
