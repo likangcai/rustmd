@@ -246,4 +246,14 @@ node plugins/pack.mjs          # 清理旧 zip → cargo build → 打包 → �
    **资产命名必须扁平且带平台后缀**：GitHub Release 资产不支持子目录，打包产物为 `<crate>-v<version>-<os>-<arch>.zip`（如 `typst-export-v0.1.1-windows-x86_64-typst_export.zip`），宿主按当前平台构造候选 URL（平台化资产 → 历史扁平命名兜底），任何 `子目录/文件名` 形式的 URL 在线安装必报 404；
 4. 重新构建主程序后，插件管理页即可在线安装（官方清单哈希校验自动启用）。
 
+### 跨平台打包矩阵（本地仅 Windows 时）
+
+本地只能构建当前系统的插件包；macOS/Linux 离线包由 GitHub Actions 产出（`.github/workflows/plugins.yml`，三平台矩阵构建）：
+
+1. **手动触发**：GitHub 仓库 Actions 页选择 "Plugins" 工作流 → `Run workflow`，各平台 zip 在 workflow artifacts 中下载（用于验证或离线导入）；
+2. **正式发布**：推送 tag `plugins`（`git tag plugins && git push origin plugins`），CI 自动构建三平台资产并发布/覆盖到 Releases 的 `plugins` 标签；
+3. 资产命名 `<crate>-v<version>-<os>-<arch>.zip`（如 `typst-export-v0.1.1-macos-aarch64-typst_export.zip`），与 `download_url_candidates` 平台化候选一一对应；
+4. 平台支持声明：`typst_export` / `convert_md` 三平台，`shell_integration` 仅 Windows（非 Windows 打包自动跳过）；
+5. **哈希同步注意**：每次 CI 重新打包哈希必然变化，需按 pack 脚本输出更新 `builtin_catalog` 后重新构建主程序。
+
 **重新打包前清理**：`plugins/dist/` 由 pack 脚本自动重建；如需彻底清理 Rust 构建缓存，在各插件目录执行 `cargo clean`（代价为下次全量重编）。主程序安装包（NSIS/MSI）位于 `src-tauri/target/release/bundle/`，删除该目录即可清除安装包历史。

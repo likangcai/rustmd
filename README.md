@@ -66,6 +66,7 @@ rustmd 以 **纯 `.md` 文件为真相**（Git diff 友好，不采用私有容�
 - **离线优先**：离线导入为纯本地校验（manifest 结构 / apiVersion / 平台 / 包内 SHA256 / 路径穿越防护），不访问任何在线仓库，断网环境可正常安装；官方插件卡片提供「离线包 ↗」下载入口
 - **结构化错误提示**：API 版本不匹配 / 平台不支持 / 完整性校验失败 / 运行期错误，分类给出可操作建议
 - **平台化资产**：打包产物命名为 `<crate>-v<version>-<os>-<arch>.zip`（如 `typst-export-v0.1.1-windows-x86_64-typst_export.zip`），宿主按当前平台构造候选 URL，历史扁平命名自动兜底；不兼容当前平台的插件在卡片上禁用安装并说明原因
+- **跨平台打包**：本地仅 Windows 时，macOS/Linux 离线包由 GitHub Actions 三平台矩阵构建产出（`.github/workflows/plugins.yml`）：手动触发取 artifacts，或推送 tag `plugins` 自动发布到 Releases（详见 [docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md) 第 5 节）
 
 **重新打包与发布流程**：
 
