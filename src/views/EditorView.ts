@@ -254,6 +254,11 @@ export class EditorView {
       this.editorPane.classList.add('hidden');
       this.previewPane.classList.add('hidden');
       this.pdfHost.classList.add('hidden');
+      // 关闭全部标签后清空侧边栏残留的旧文档目录并收起侧栏，
+      // 避免「点击编辑按钮看到上一个文档的目录、实际窗口无数据」的错位
+      this.tocPanel.setItems([]);
+      this.sidebarVisible = false;
+      this.sidebar.classList.add('collapsed');
       this.renderStatus();
       return;
     }
