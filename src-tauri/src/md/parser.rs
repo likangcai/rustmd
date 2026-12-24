@@ -73,9 +73,64 @@ fn extract_frontmatter(src: &str) -> (Vec<FrontmatterEntry>, &str, usize) {
     (Vec::new(), src, 0)
 }
 
+/// 多行 $$ 公式块保护：块内的裸 = / - 行会触发 CommonMark setext 标题解析，
+/// 把公式段落腰斩成「标题 + 残留文本」。此处把 $$ 块替换为占位段落
+/// （占位行按原块字节数空格填充、总行数不变，源码行/字节映射不受影响），
+/// HTML 渲染完成后由 restore_math_blocks 还原为公式 span。
+fn protect_math_blocks(src: &str) -> (String, Vec<(String, String)>) {
+    let lines: Vec<&str> = src.lines().collect();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let mut math_blocks: Vec<(String, String)> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i].trim() == "$$" {
+            if let Some(close) = (i + 1..lines.len()).find(|&j| lines[j].trim() == "$$") {
+                let latex = lines[i + 1..close].join("\n");
+                let ph = format!("MATHBLOCKPLACEHOLDER{}", math_blocks.len());
+                math_blocks.push((ph.clone(), latex));
+                // 占位行填充至原块字节宽度（含换行），保证后续内容的字节偏移不变
+                let orig_len: usize = lines[i..=close].iter().map(|l| l.len() + 1).sum();
+                let mut padded = ph.clone();
+                let target = orig_len.saturating_sub(1);
+                if padded.len() < target {
+                    padded.push_str(&" ".repeat(target - padded.len()));
+                }
+                out.push(padded);
+                for _ in i + 1..=close {
+                    out.push(String::new());
+                }
+                i = close + 1;
+                continue;
+            }
+        }
+        out.push(lines[i].to_string());
+        i += 1;
+    }
+    (out.join("\n"), math_blocks)
+}
+
+/// 把占位段落还原为前端 KaTeX 可增强的公式 span（内容 HTML 转义）。
+fn restore_math_blocks(html: &str, blocks: &[(String, String)]) -> String {
+    let mut out = html.to_string();
+    for (ph, latex) in blocks {
+        let escaped = latex
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let span = format!("<span class=\"math math-display\">{escaped}</span>");
+        let paragraph = format!("<p>{ph}</p>");
+        if out.contains(&paragraph) {
+            out = out.replace(&paragraph, &span);
+        } else if out.contains(ph.as_str()) {
+            out = out.replace(ph.as_str(), &span);
+        }
+    }
+    out
+}
+
 fn sanitize_html(raw: &str) -> String {
     ammonia::Builder::new()
-        .add_tags(["input", "del", "ins", "sup", "sub", "mark", "u", "video", "audio", "svg", "circle", "text", "caption"])
+        .add_tags(["input", "del", "ins", "sup", "sub", "mark", "u", "video", "audio", "svg", "circle", "text", "caption", "rect", "line", "path", "g", "ellipse", "polyline", "polygon", "tspan", "defs"])
         .add_tag_attributes("input", ["type", "checked", "disabled"])
         .add_tag_attributes("code", ["class"])
         .add_tag_attributes("pre", ["class"])
@@ -85,9 +140,18 @@ fn sanitize_html(raw: &str) -> String {
         .add_tag_attributes("a", ["id", "target"])
         // 插入菜单 HTML 布局 / 音视频 / SVG 模板所需属性（见 docs/SECURITY.md）
         .add_generic_attributes(["id", "data-source-line", "data-end-line", "style", "align", "width", "height", "controls"])
-        .add_tag_attributes("svg", ["viewbox", "viewBox"])
+        .add_tag_attributes("svg", ["viewbox", "viewBox", "xmlns", "preserveaspectratio", "fill", "stroke", "stroke-width"])
         .add_tag_attributes("circle", ["cx", "cy", "r", "fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap"])
-        .add_tag_attributes("text", ["x", "y", "text-anchor", "font-size"])
+        .add_tag_attributes("text", ["x", "y", "text-anchor", "font-size", "fill", "font-weight", "font-family", "dominant-baseline"])
+        // 内联 SVG 图形元素（示例文档「引用式图形」实际用到的 rect/line 等）
+        .add_tag_attributes("rect", ["x", "y", "width", "height", "rx", "ry", "fill", "stroke", "stroke-width", "opacity"])
+        .add_tag_attributes("line", ["x1", "y1", "x2", "y2", "stroke", "stroke-width", "stroke-dasharray", "opacity"])
+        .add_tag_attributes("path", ["d", "fill", "stroke", "stroke-width", "opacity"])
+        .add_tag_attributes("g", ["transform", "fill", "stroke", "stroke-width", "opacity"])
+        .add_tag_attributes("ellipse", ["cx", "cy", "rx", "ry", "fill", "stroke", "stroke-width"])
+        .add_tag_attributes("polyline", ["points", "fill", "stroke", "stroke-width"])
+        .add_tag_attributes("polygon", ["points", "fill", "stroke", "stroke-width"])
+        .add_tag_attributes("tspan", ["x", "y", "fill", "font-size"])
         .add_tag_attributes("video", ["src", "controls"])
         .add_tag_attributes("audio", ["src", "controls"])
         .link_rel(Some("noopener noreferrer"))
@@ -98,6 +162,10 @@ fn sanitize_html(raw: &str) -> String {
 pub fn parse_markdown(src: &str) -> ParsedDoc {
     let (frontmatter, body, body_start) = extract_frontmatter(src);
     let line_index = LineIndex::new(src);
+    // 多行 $$ 块保护：块内的裸 = / - 行会触发 CommonMark setext 标题解析，
+    // 把公式段落腰斩成「标题 + 残留文本」（示例文档《矩阵表示》实际写法）。
+    // 占位替换保持总行数与字节数不变，源码行映射不受影响。
+    let (body, math_blocks) = protect_math_blocks(body);
     let mut options = Options::ENABLE_GFM
         | Options::ENABLE_TABLES
         | Options::ENABLE_FOOTNOTES
@@ -111,7 +179,7 @@ pub fn parse_markdown(src: &str) -> ParsedDoc {
     options.remove(Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS);
 
     let events: Vec<(Event<'_>, Range<usize>)> =
-        Parser::new_ext(body, options).into_offset_iter().collect();
+        Parser::new_ext(&body, options).into_offset_iter().collect();
 
     // Pre-pass: gather headings with deduplicated anchor ids.
     let mut headings: Vec<HeadingInfo> = Vec::new();
@@ -227,6 +295,7 @@ pub fn parse_markdown(src: &str) -> ParsedDoc {
         let mut raw = String::new();
         html::push_html(&mut raw, render_events.into_iter());
         let clean = sanitize_html(&raw);
+        let clean = restore_math_blocks(&clean, &math_blocks);
         if clean.trim().is_empty() {
             continue;
         }
@@ -250,7 +319,7 @@ pub fn parse_markdown(src: &str) -> ParsedDoc {
             anchor_id: h.anchor_id.clone(),
         })
         .collect();
-    let word_count = count_words(body);
+    let word_count = count_words(&body);
     ParsedDoc {
         html: html_out,
         anchors,
@@ -341,5 +410,29 @@ mod tests {
         assert!(doc.html.contains(r"\begin{pmatrix}"));
         assert!(doc.html.contains(r"a &amp; b \\"));
         assert!(!doc.html.contains("$$"), "公式内容不应残留 $$ 定界符");
+    }
+
+    #[test]
+    fn inline_svg_survives_sanitizer() {
+        // 示例文档「引用式图形」：rect/line 等图形元素与 fill 颜色不应被净化器剥离
+        let doc = parse_markdown(
+            "<svg width=\"240\" height=\"80\" viewBox=\"0 0 240 80\">\n  <rect x=\"10\" y=\"20\" width=\"80\" height=\"40\" rx=\"6\" fill=\"#4f8cff\"/>\n  <text x=\"50\" y=\"45\" fill=\"#fff\" font-size=\"14\">输入</text>\n  <line x1=\"90\" y1=\"40\" x2=\"150\" y2=\"40\" stroke=\"#888\" stroke-width=\"2\"/>\n</svg>\n",
+        );
+        assert!(doc.html.contains("<rect"), "rect 不应被剥离: {}", doc.html);
+        assert!(doc.html.contains("<line"), "line 不应被剥离: {}", doc.html);
+        assert!(doc.html.contains("fill=\"#4f8cff\""), "fill 颜色应保留: {}", doc.html);
+    }
+
+    #[test]
+    fn multiline_math_with_equals_line() {
+        // 示例文档《矩阵表示》实际写法：$$ 块内含裸 = 行（setext H1 下划线），
+        // 曾导致公式段落被腰斩成「标题 + 残留文本」而渲染失败
+        let doc = parse_markdown(
+            "$$\n\\begin{pmatrix}\na & b \\\\\nc & d\n\\end{pmatrix}\n=\n\\begin{pmatrix}\nx \\\\\ny\n\\end{pmatrix}\n$$\n",
+        );
+        assert!(doc.html.contains("math math-display"), "含 = 行的多行 $$ 块应输出 display 公式: {}", doc.html);
+        assert!(!doc.html.contains("$$"), "公式内容不应残留 $$ 定界符");
+        // setext 标题不应吃掉公式内容
+        assert!(!doc.html.contains("<h1>"), "公式块不应被解析为 setext 标题: {}", doc.html);
     }
 }

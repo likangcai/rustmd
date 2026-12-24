@@ -106,6 +106,11 @@ export class EditorView {
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
     });
+    // 双击分隔条复位 50/50（拖拽比例会持久化，双击提供快速还原入口）
+    this.splitter.addEventListener('dblclick', () => {
+      this.applySplitRatio(0.5);
+      void this.host.updateConfig({ editorSplitRatio: 0.5 });
+    });
 
     this.tocPanel = new TocPanel((item) => this.jumpToToc(item));
     this.fileTree = new FileTree((path) => this.host.openPath(path));
