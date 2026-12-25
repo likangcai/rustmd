@@ -49,6 +49,10 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; overflow-x: clip; }
 body {
+  /* 浏览器级 App 外壳（mdput 同款）：body 物理锁定为视口大小，
+     文档级可滚动区域彻底消失——任何 scrollIntoView/focus 都无法再移动整窗 */
+  position: fixed;
+  inset: 0;
   font-family: var(--font-ui);
   font-size: calc(14px * var(--ui-font-scale));
   color: var(--text);
