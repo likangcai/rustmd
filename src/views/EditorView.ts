@@ -438,6 +438,12 @@ export class EditorView {
     const panesVisible =
       !this.editorPane.classList.contains('hidden') && !this.previewPane.classList.contains('hidden');
     this.splitter.classList.toggle('hidden', !panesVisible);
+    // 单栏模式（源码/阅读）下面板必须占满整窗：清除分栏时设置的固定 flex-basis，恢复 CSS flex:1
+    if (panesVisible) {
+      this.applySplitRatio(this.host.config.editorSplitRatio);
+    } else {
+      this.editorPane.style.flex = '';
+    }
     this.sidebar.classList.toggle('collapsed', !this.sidebarVisible || isPdf);
     this.enabledSync = effectiveMode === 'split' && tab?.fileType === 'markdown';
     this.sync.setEnabled(this.enabledSync);
