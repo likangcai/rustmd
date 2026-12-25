@@ -4,7 +4,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::convert;
-use crate::export::{docx_light, html as html_export, pdf_webview, typst};
+use crate::export::{docx_light, headless_pdf, html as html_export, pdf_webview, typst};
 use crate::io::{encoding, path as path_util, watch};
 use crate::md::parser::{parse_markdown as parse_md, FrontmatterEntry, ParsedDoc};
 use crate::platform::updater::{check_update as check_for_update, UpdateInfo};
@@ -214,6 +214,23 @@ pub fn export_pdf_webview(
         &html,
         extra_css.as_deref().unwrap_or(""),
     ))
+}
+
+/// 无头 Edge/Chrome 直接产出 PDF 文件，不经打印对话框。
+#[tauri::command]
+pub fn export_pdf_headless(
+    title: String,
+    html: String,
+    extra_css: Option<String>,
+    output_path: String,
+) -> Result<String, String> {
+    let doc = pdf_webview::build_pdf_print_html(
+        &title,
+        &html,
+        extra_css.as_deref().unwrap_or(""),
+    );
+    headless_pdf::print_to_pdf(&doc, &output_path)?;
+    Ok(output_path)
 }
 
 #[tauri::command]

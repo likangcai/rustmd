@@ -59,6 +59,7 @@ pub fn run() {
             commands::apply_file_assoc,
             commands::export_html,
             commands::export_pdf_webview,
+            commands::export_pdf_headless,
             commands::export_docx_light,
             commands::export_typst,
             commands::invoke_plugin,
