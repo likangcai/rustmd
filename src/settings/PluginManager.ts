@@ -114,7 +114,12 @@ export class PluginManager {
       await api.addPluginSource(url);
       toast('社区源已添加', 'success');
     } catch (e) {
-      toast(String(e), 'error');
+      const msg = String(e);
+      // 404/未发布 = tag 未推送或资产缺失，给出可操作指引而非裸报错
+      const hint = /404|not found/i.test(msg)
+        ? ' 源地址不可达：请先推送 tag plugins/index 触发 CI 发布 index.json，或改用「导入离线包」离线安装。'
+        : '';
+      toast(hint ? `${msg}${hint}` : msg, 'error', 8000);
     }
     await this.refresh();
   }
