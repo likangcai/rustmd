@@ -82,6 +82,10 @@ export const api = {
   pathInfo: (path: string) =>
     invoke<{ exists: boolean; isDir: boolean; size: number }>('path_info', { path }),
   getInitialPath: () => invoke<string | null>('get_initial_path'),
+  getPreviewRoute: (ext: string) =>
+    invoke<{ pluginId: string; pluginName: string; version: string; installed: boolean } | null>('get_preview_route', { ext }),
+  previewFileWithPlugin: (path: string) =>
+    invoke<{ pluginId: string; pluginName: string; html: string }>('preview_file_with_plugin', { path }),
 };
 
 export function listenEvent<T>(name: string, handler: (payload: T) => void): Promise<UnlistenFn> {

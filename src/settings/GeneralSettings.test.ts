@@ -45,6 +45,7 @@ function makeHost(config: AppConfig): AppHost {
     navigate(_view: AppView) {},
     async getRecentFiles(): Promise<RecentFile[]> { return []; },
     onTabChanged() {},
+    renderNav() {},
   };
 }
 

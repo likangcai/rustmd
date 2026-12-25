@@ -1,3 +1,4 @@
+use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
@@ -9,7 +10,7 @@ use crate::md::parser::{parse_markdown as parse_md, FrontmatterEntry, ParsedDoc}
 use crate::platform::updater::{check_update as check_for_update, UpdateInfo};
 use crate::plugins::manifest::{
     compare_version, compatibility_issue, download_url_candidates, group_latest,
-    PluginSourceIndex, SourceKind, PluginCard, PluginStatus,
+    normalized_preview, PluginSourceIndex, SourceKind, PluginCard, PluginStatus,
 };
 use crate::plugins::{installer, runtime};
 use crate::state::{AppConfig, AppState, ConvertJob, RecentFile};
@@ -268,6 +269,150 @@ pub fn invoke_plugin(
         format,
         options.unwrap_or(serde_json::Value::Null),
     )
+}
+
+/// 预览插件路由命中信息：installed=false 时前端提示安装而非预览。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewRoute {
+    pub plugin_id: String,
+    pub plugin_name: String,
+    pub version: String,
+    pub installed: bool,
+}
+
+/// 在合并目录（官方 + 社区源）中查找声明了该扩展名预览能力的插件：
+/// 兼容且已安装的命中立即返回；仅有兼容声明未安装的作为兜底提示（installed=false）。
+fn find_preview_route(app: &AppHandle, state: &AppState, ext: &str) -> Option<PreviewRoute> {
+    let ext = ext.to_lowercase();
+    let sources = state.config.read().ok()?.community_sources.clone();
+    let (catalog, _) = installer::plugin_catalog_with_sources(&sources);
+    let mut fallback: Option<PreviewRoute> = None;
+    for m in catalog {
+        if compatibility_issue(&m).is_some() || !normalized_preview(&m).contains(&ext) {
+            continue;
+        }
+        if runtime::is_installed(app, &m.id) {
+            return Some(PreviewRoute {
+                plugin_id: m.id.clone(),
+                plugin_name: m.name.clone(),
+                version: m.version.clone(),
+                installed: true,
+            });
+        }
+        if fallback.is_none() {
+            fallback = Some(PreviewRoute {
+                plugin_id: m.id.clone(),
+                plugin_name: m.name.clone(),
+                version: m.version.clone(),
+                installed: false,
+            });
+        }
+    }
+    fallback
+}
+
+/// 查询某扩展名的预览插件路由（未命中返回 None）。
+#[tauri::command]
+pub fn get_preview_route(
+    app: AppHandle,
+    ext: String,
+    state: State<'_, AppState>,
+) -> Option<PreviewRoute> {
+    find_preview_route(&app, &state, &ext)
+}
+
+/// 预览产出 HTML 的体积护栏：超过 50MB 拒绝渲染。
+const PREVIEW_HTML_MAX_BYTES: u64 = 50 * 1024 * 1024;
+
+/// 预览结果：插件产出的自包含 HTML，前端经沙箱 iframe 展示。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewResult {
+    pub plugin_id: String,
+    pub plugin_name: String,
+    pub html: String,
+}
+
+/// 用对应预览插件渲染文件：render_preview 动作产出自包含 preview.html。
+/// 输出超限拒绝渲染；临时目录用完即清；内容视为不可信，由前端沙箱展示。
+#[tauri::command]
+pub fn preview_file_with_plugin(
+    app: AppHandle,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<PreviewResult, String> {
+    let ext = std::path::Path::new(&path)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let sources = state.config.read().unwrap().community_sources.clone();
+    let (catalog, _) = installer::plugin_catalog_with_sources(&sources);
+    let manifest = catalog
+        .into_iter()
+        .find(|m| {
+            compatibility_issue(&m).is_none()
+                && normalized_preview(&m).contains(&ext)
+                && runtime::is_installed(&app, &m.id)
+        })
+        .ok_or_else(|| "未安装可预览该格式的插件".to_string())?;
+    let (_, dir) =
+        runtime::active_plugin(&app, &manifest.id).ok_or_else(|| "插件目录缺失".to_string())?;
+
+    let temp = std::env::temp_dir().join(format!("rustmd-preview-{}-{}", manifest.id, std::process::id()));
+    std::fs::create_dir_all(&temp).map_err(|e| format!("创建临时目录失败: {e}"))?;
+
+    let request = crate::plugins::contract::PluginRequest {
+        action: "render_preview".into(),
+        input: path.clone(),
+        output_dir: temp.to_string_lossy().into_owned(),
+        format: None,
+        font_dir: None,
+        options: serde_json::Value::Null,
+    };
+    let outcome = crate::plugins::contract::run_plugin(
+        &app,
+        &manifest.id,
+        &dir,
+        &request,
+        &[
+            "--input".into(),
+            path.clone(),
+            "--output-dir".into(),
+            temp.to_string_lossy().into_owned(),
+        ],
+        &[],
+        Duration::from_secs(60),
+        "plugin-progress",
+    );
+
+    let result = outcome.and_then(|outcome| {
+        let html_path = temp.join("preview.html");
+        let html_path = if html_path.exists() {
+            html_path
+        } else {
+            outcome
+                .output
+                .clone()
+                .map(std::path::PathBuf::from)
+                .ok_or_else(|| "插件未产出 preview.html".to_string())?
+        };
+        let meta = std::fs::metadata(&html_path).map_err(|e| format!("读取预览元信息失败: {e}"))?;
+        if meta.len() > PREVIEW_HTML_MAX_BYTES {
+            return Err(format!(
+                "预览文件过大（{}MB），已拒绝渲染",
+                meta.len() / 1024 / 1024
+            ));
+        }
+        let html = std::fs::read_to_string(&html_path).map_err(|e| format!("读取预览失败: {e}"))?;
+        Ok(PreviewResult {
+            plugin_id: manifest.id.clone(),
+            plugin_name: manifest.name.clone(),
+            html,
+        })
+    });
+    let _ = std::fs::remove_dir_all(&temp);
+    result
 }
 
 #[tauri::command]

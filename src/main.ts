@@ -156,11 +156,18 @@ class App implements AppHost {
     this.renderNav();
   }
 
-  private renderNav() {
+  /** 同步导航按钮：active 态与文案；编辑器入口按当前工作模式动态显示「预览/编辑」。 */
+  renderNav() {
     for (const [view, btn] of this.navButtons) {
       btn.classList.toggle('active', this.router.current === view);
       const label = btn.querySelector('span:last-child');
-      if (label) label.textContent = t(view);
+      if (!label) continue;
+      if (view === 'editor' && this.router.current === 'editor' && this.activeTab) {
+        // 阅读模式显示「预览」，编辑/源码模式显示「编辑」
+        label.textContent = this.activeTab.mode === 'reading' ? '预览' : '编辑';
+      } else {
+        label.textContent = t(view);
+      }
     }
   }
 
@@ -237,6 +244,8 @@ class App implements AppHost {
       hasBom: false,
       readOnly: false,
       fileType: 'markdown',
+      // 新建文档默认进入编辑模式，避免落在阅读模式下还要手动切换
+      mode: 'split',
     });
     this.tabs.push(tab);
     this.activeTabId = tab.id;
@@ -266,6 +275,9 @@ class App implements AppHost {
 
   async openPath(path: string) {
     if (!path) return;
+    // 统一路径分隔符：对话框返回反斜杠、系统事件可能是正斜杠，
+    // 不归一化会导致最近列表/标签去重/展示出现两种混合格式
+    path = path.replace(/\\/g, '/');
     const existing = this.tabs.find((t) => t.path === path);
     if (existing) {
       this.activeTabId = existing.id;
@@ -296,6 +308,31 @@ class App implements AppHost {
       let eol = 'LF';
       let hasBom = false;
       let size = info.size;
+      // 内置不处理的扩展名先查预览插件路由：已安装 → 插件渲染自包含 HTML；
+      // 未安装 → 提示安装并回退文本打开；无路由 → 照旧文本打开
+      if (!info.isDir && !isPdf && !MARKDOWN_EXTS.has(ext) && ext !== 'html' && ext !== 'htm') {
+        try {
+          const route = await api.getPreviewRoute(ext);
+          if (route?.installed) {
+            const res = await api.previewFileWithPlugin(path);
+            const tab = this.createTab({
+              path, title: name, content: res.html, encoding: 'UTF-8', eol: 'LF', hasBom: false,
+              readOnly: true, fileType: 'text', previewHtml: true, mode: 'reading',
+            });
+            this.tabs.push(tab);
+            this.activeTabId = tab.id;
+            this.navigate('editor');
+            this.onTabChanged();
+            toast(`已使用 ${res.pluginName} 插件预览`, 'success');
+            return;
+          }
+          if (route && !route.installed) {
+            toast(`安装 ${route.pluginName} 插件可预览该格式，已以文本方式打开`, 'info');
+          }
+        } catch (e) {
+          toast(`预览插件执行失败：${String(e)}`, 'error');
+        }
+      }
       if (fileType === 'markdown' || fileType === 'text') {
         const file = await api.readTextFile(path);
         content = file.content;
