@@ -2,6 +2,7 @@
 // Windows 上 Tauri 必装 WebView2（Edge），天然可用；macOS/Linux 优先 Chrome 系。
 
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 /// 候选浏览器可执行文件（按优先级）。
 fn candidate_browsers() -> Vec<String> {
@@ -29,24 +30,57 @@ pub fn print_to_pdf(html: &str, output_path: &str) -> Result<(), String> {
     std::fs::write(&tmp_html, html).map_err(|e| format!("写出临时 HTML 失败: {e}"))?;
     let url = format!("file:///{}", tmp_html.replace('\\', "/").trim_start_matches('/'));
 
+    // 独立 user-data-dir：避免与正在运行的 Edge/Chrome 实例交接导致不工作或挂起
+    let profile = std::env::temp_dir().join("rustmd-headless-profile");
+    let profile = profile.to_string_lossy().into_owned();
+
     let mut last_err = String::from("未尝试任何浏览器");
     for browser in candidate_browsers() {
-        let ok = Command::new(&browser)
+        let spawned = Command::new(&browser)
             .args([
                 "--headless",
                 "--disable-gpu",
-                "--no-pdf-header-footer",
+                "--no-first-run",
+                "--no-default-browser-check",
+                &format!("--user-data-dir={profile}"),
                 &format!("--print-to-pdf={output_path}"),
                 &url,
             ])
-            .output();
-        match ok {
-            Ok(_) if std::path::Path::new(output_path).exists() => {
-                let _ = std::fs::remove_file(&tmp_html);
-                return Ok(());
-            }
-            Ok(out) => {
-                last_err = format!("{browser}: 未产出 PDF（{:?}）", out.status.code());
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+
+        let mut timed_out = false;
+        match spawned {
+            Ok(mut child) => {
+                // 最多等 30 秒：超时强杀，避免浏览器进程不退出导致调用方挂起
+                let deadline = Instant::now() + Duration::from_secs(30);
+                let finished = loop {
+                    match child.try_wait() {
+                        Ok(Some(_)) => break true,
+                        Ok(None) => {
+                            if Instant::now() >= deadline {
+                                let _ = child.kill();
+                                timed_out = true;
+                                break false;
+                            }
+                            std::thread::sleep(Duration::from_millis(100));
+                        }
+                        Err(e) => {
+                            last_err = format!("{browser}: {e}");
+                            break false;
+                        }
+                    }
+                };
+                if finished && std::path::Path::new(output_path).exists() {
+                    let _ = std::fs::remove_file(&tmp_html);
+                    return Ok(());
+                }
+                if timed_out {
+                    last_err = format!("{browser}: 无头进程超时（30s）被终止");
+                } else if !last_err.contains(':') {
+                    last_err = format!("{browser}: 未产出 PDF");
+                }
             }
             Err(e) => last_err = format!("{browser}: {e}"),
         }
