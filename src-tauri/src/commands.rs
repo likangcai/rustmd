@@ -217,20 +217,25 @@ pub fn export_pdf_webview(
 }
 
 /// 无头 Edge/Chrome 直接产出 PDF 文件，不经打印对话框。
+/// 异步 + spawn_blocking：阻塞等待浏览器在后台线程执行，不冻结 UI 主线程。
 #[tauri::command]
-pub fn export_pdf_headless(
+pub async fn export_pdf_headless(
     title: String,
     html: String,
     extra_css: Option<String>,
     output_path: String,
 ) -> Result<String, String> {
-    let doc = pdf_webview::build_pdf_print_html(
-        &title,
-        &html,
-        extra_css.as_deref().unwrap_or(""),
-    );
-    headless_pdf::print_to_pdf(&doc, &output_path)?;
-    Ok(output_path)
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let doc = pdf_webview::build_pdf_print_html(
+            &title,
+            &html,
+            extra_css.as_deref().unwrap_or(""),
+        );
+        headless_pdf::print_to_pdf(&doc, &output_path)?;
+        Ok(output_path)
+    })
+    .await
+    .map_err(|e| format!("PDF 导出线程失败: {e}"))?
 }
 
 #[tauri::command]
