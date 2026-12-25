@@ -79,6 +79,8 @@ rustmd 以 **纯 `.md` 文件为真相**（Git diff 友好，不采用私有容�
 
 **预览插件契约**：清单声明 `preview: ["ext"...]` 后，宿主自动建立「扩展名 → 插件」路由表——装好即生效，无需配置；未安装时提示安装或以文本方式打开。详见 [docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md) 与 [docs/COMMUNITY_PLUGINS_PLAN.md](docs/COMMUNITY_PLUGINS_PLAN.md)。
 
+**离线包下载**：仓库 `offline_package/<windows|mac|linux>/` 目录按平台存放最新版插件 zip（CI 打包后自动回写），Gitee 镜像同名结构可直接下载；下载后在「插件管理 → 导入离线包」离线安装，断网可用。
+
 **重新打包与发布流程**：
 
 ```bash

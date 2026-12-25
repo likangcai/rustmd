@@ -173,3 +173,11 @@ Phase 0–2 合计约 2–3 个工作日，多为脚手架与 CI 工作；宿主
 
 - 选 epub 的理由：纯 Rust 生态（`epub` + `zip` crate）跨平台无外部依赖；.epub 本质是 zip+XHTML，提取 spine 顺序拼接为自包含 `preview.html`（内联样式，去脚本）即可安全渲染。
 - 契约：`preview: ["epub"]`，标准动作 `render_preview`（`--input <epub> --output-dir <dir>` → 产出 `preview.html`），`capabilities: ["preview:epub"]`。
+
+### 8.7 离线包目录（offline_package）
+
+- **目录结构**：`offline_package/<windows|mac|linux>/` 存放各平台最新版插件 zip；**只保留最新版本**，历史版本通过 GitHub Releases 的 tag `plugins` 获取。
+- **双渠道**：Releases 仍是宿主在线安装渠道（index.json 的 downloadUrl 指向 Releases）；仓库目录快照供 Gitee 镜像直接下载（国内用户无需访问 GitHub Releases），人工离线导入亦走此目录。
+- **回写机制**：CI（offline-package 任务）在 tag 推送后下载三平台 artifacts → `pack.mjs --sync-offline` 按平台分发 → 提交回仓库；本地 `node pack.mjs` 打包后同样自动同步当前平台目录。
+- **主程序不增设该目录**：官方插件包已有 Releases + builtin_catalog 渠道，主包保持轻量。
+- **体积治理**：目录只保留最新版，git 历史虽会累积但单版本仅数 MB；如需瘦身可低频执行历史清理（rebase/filter），不作为常规流程。
