@@ -30,6 +30,7 @@ export class EditorView {
   private htmlHost: HTMLElement;
   private htmlFrame: HTMLIFrameElement;
   private pdfHost: HTMLElement;
+  private imageHost: HTMLElement;
   private statusLeft: HTMLElement;
   private statusRight: HTMLElement;
   private zoomSlider: HTMLInputElement;
@@ -75,6 +76,7 @@ export class EditorView {
     this.previewDoc = h('div', { class: 'preview-doc' });
     this.previewScroll = h('div', { class: 'preview-scroll', onclick: (e) => this.onPreviewClick(e) }, this.previewDoc);
     this.pdfHost = h('div', { class: 'editor-pane hidden' });
+    this.imageHost = h('div', { class: 'image-viewer hidden' });
     // HTML 文件阅读模式：iframe 沙箱渲染网页效果
     this.htmlFrame = h('iframe', {
       class: 'html-frame',
@@ -156,7 +158,7 @@ export class EditorView {
       h('div', { class: 'spacer' }),
       this.statusRight,
     );
-    const body = h('div', { class: 'editor-body' }, this.sidebar, h('div', { class: 'editor-main' }, this.editorPane, this.splitter, this.previewPane, this.pdfHost, this.htmlHost));
+    const body = h('div', { class: 'editor-body' }, this.sidebar, h('div', { class: 'editor-main' }, this.editorPane, this.splitter, this.previewPane, this.pdfHost, this.imageHost, this.htmlHost));
     this.element = h('div', { class: 'editor-shell' }, this.tabsWrap, this.toolbar, body, statusbar);
 
     this.sync = new ScrollSync({
@@ -316,6 +318,14 @@ export class EditorView {
       this.pdfHost.classList.remove('hidden');
       if (!this.pdfViewer) this.pdfViewer = new PdfViewer(this.pdfHost);
       await this.pdfViewer.load(tab.path);
+    } else if (tab.fileType === 'image' && tab.path) {
+      // 内置图片预览：data URI 装载，居中展示
+      this.imageHost.classList.remove('hidden');
+      const imgExt = tab.path.slice(tab.path.lastIndexOf('.') + 1).toLowerCase();
+      const imgMime = `image/${imgExt === 'jpg' ? 'jpeg' : imgExt === 'ico' ? 'x-icon' : imgExt}`;
+      const img = h('img', { class: 'image-view', title: tab.title }) as HTMLImageElement;
+      img.src = await api.readFileBase64(tab.path, imgMime);
+      this.imageHost.replaceChildren(img);
     } else {
       this.pdfHost.classList.add('hidden');
       if (tabChanged) this.previewScroll.scrollTop = 0;
@@ -423,6 +433,7 @@ export class EditorView {
   private applyMode(mode: WorkMode) {
     const tab = this.host.activeTab;
     const isPdf = tab?.fileType === 'pdf';
+    const isImage = tab?.fileType === 'image';
     const isTxt = tab?.fileType === 'text';
     const isFolder = tab?.fileType === 'folder';
     const ext = tab?.path?.slice(tab.path.lastIndexOf('.') + 1).toLowerCase() ?? '';
@@ -431,9 +442,9 @@ export class EditorView {
     // 预览插件产出的 HTML 标签（previewHtml）例外，reading 即沙箱预览
     const effectiveMode: WorkMode = isTxt && !isHtml && !tab?.previewHtml && mode === 'reading' ? 'source' : mode;
     const readingHtml = (isHtml || tab?.previewHtml === true) && effectiveMode === 'reading';
-    this.toolbar.style.display = !isPdf && !isFolder && effectiveMode !== 'reading' ? 'flex' : 'none';
-    this.editorPane.classList.toggle('hidden', isPdf || isFolder || effectiveMode === 'reading');
-    this.previewPane.classList.toggle('hidden', isPdf || isFolder || isTxt || effectiveMode === 'source');
+    this.toolbar.style.display = !isPdf && !isFolder && !isImage && effectiveMode !== 'reading' ? 'flex' : 'none';
+    this.editorPane.classList.toggle('hidden', isPdf || isFolder || isImage || effectiveMode === 'reading');
+    this.previewPane.classList.toggle('hidden', isPdf || isFolder || isTxt || isImage || effectiveMode === 'source');
     // HTML 文件阅读模式 → 沙箱 iframe 渲染网页
     this.htmlHost.classList.toggle('hidden', !readingHtml);
     if (readingHtml && tab) this.htmlFrame.srcdoc = tab.content;
@@ -447,7 +458,7 @@ export class EditorView {
     } else {
       this.editorPane.style.flex = '';
     }
-    this.sidebar.classList.toggle('collapsed', !this.sidebarVisible || isPdf);
+    this.sidebar.classList.toggle('collapsed', !this.sidebarVisible || isPdf || isImage);
     this.enabledSync = effectiveMode === 'split' && tab?.fileType === 'markdown';
     this.sync.setEnabled(this.enabledSync);
   }
@@ -658,7 +669,7 @@ export class EditorView {
   setMode(mode: WorkMode) {
     const tab = this.host.activeTab;
     if (!tab) return;
-    if (tab.fileType === 'pdf') return;
+    if (tab.fileType === 'pdf' || tab.fileType === 'image') return;
     tab.scrollTop = this.editor?.getScrollTop() ?? 0;
     tab.mode = mode;
     this.applyMode(mode);
