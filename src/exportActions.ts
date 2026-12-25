@@ -23,7 +23,7 @@ function formatChoices(): FormatChoice[] {
   return [
     { value: 'html', label: t('selfContainedHtml'), note: '预览 DOM + 内联资源 · 主包内置' },
     { value: 'docx', label: t('basicWord'), note: '轻量 OOXML · 主包内置' },
-    { value: 'pdf', label: t('printPdf'), note: 'WebView2 打印 · 强制浅色' },
+    { value: 'pdf', label: t('printPdf'), note: '无头渲染直接产出文件 · 强制浅色' },
     { value: 'typst-pdf', label: t('typstPdf'), note: 'typst_export · 稳定', requires: 'typst_export' },
     { value: 'typst-svg', label: t('typstSvg'), note: 'typst_export · 多页 ZIP', requires: 'typst_export' },
     { value: 'typst-png', label: t('typstPng'), note: 'typst_export · 多页 ZIP', requires: 'typst_export' },
