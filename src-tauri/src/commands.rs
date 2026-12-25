@@ -256,24 +256,29 @@ pub fn export_docx_light(
 }
 
 #[tauri::command]
-pub fn export_typst(
+pub async fn export_typst(
     app: AppHandle,
     input: String,
     output_dir: String,
     format: String,
     allow_experimental: Option<bool>,
 ) -> Result<typst::TypstExportResult, String> {
-    typst::export_typst(
-        &app,
-        &input,
-        &output_dir,
-        &format,
-        allow_experimental.unwrap_or(false),
-    )
+    // 生成外部进程（typst CLI），放后台线程避免阻塞主线程
+    tauri::async_runtime::spawn_blocking(move || {
+        typst::export_typst(
+            &app,
+            &input,
+            &output_dir,
+            &format,
+            allow_experimental.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|e| format!("后台任务失败: {e}"))?
 }
 
 #[tauri::command]
-pub fn invoke_plugin(
+pub async fn invoke_plugin(
     app: AppHandle,
     plugin_id: String,
     action: String,
@@ -282,15 +287,20 @@ pub fn invoke_plugin(
     format: Option<String>,
     options: Option<serde_json::Value>,
 ) -> Result<crate::plugins::contract::ContractOutcome, String> {
-    crate::plugins::contract::invoke_plugin(
-        &app,
-        &plugin_id,
-        action,
-        input,
-        output_dir,
-        format,
-        options.unwrap_or(serde_json::Value::Null),
-    )
+    // 生成插件子进程，放后台线程避免阻塞主线程
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::plugins::contract::invoke_plugin(
+            &app,
+            &plugin_id,
+            action,
+            input,
+            output_dir,
+            format,
+            options.unwrap_or(serde_json::Value::Null),
+        )
+    })
+    .await
+    .map_err(|e| format!("后台任务失败: {e}"))?
 }
 
 /// 预览插件路由命中信息：installed=false 时前端提示安装而非预览。
@@ -359,7 +369,7 @@ pub struct PreviewResult {
 /// 用对应预览插件渲染文件：render_preview 动作产出自包含 preview.html。
 /// 输出超限拒绝渲染；临时目录用完即清；内容视为不可信，由前端沙箱展示。
 #[tauri::command]
-pub fn preview_file_with_plugin(
+pub async fn preview_file_with_plugin(
     app: AppHandle,
     path: String,
     state: State<'_, AppState>,
@@ -392,48 +402,53 @@ pub fn preview_file_with_plugin(
         font_dir: None,
         options: serde_json::Value::Null,
     };
-    let outcome = crate::plugins::contract::run_plugin(
-        &app,
-        &manifest.id,
-        &dir,
-        &request,
-        &[
-            "--input".into(),
-            path.clone(),
-            "--output-dir".into(),
-            temp.to_string_lossy().into_owned(),
-        ],
-        &[],
-        Duration::from_secs(60),
-        "plugin-progress",
-    );
-
-    let result = outcome.and_then(|outcome| {
-        let html_path = temp.join("preview.html");
-        let html_path = if html_path.exists() {
-            html_path
-        } else {
-            outcome
-                .output
-                .clone()
-                .map(std::path::PathBuf::from)
-                .ok_or_else(|| "插件未产出 preview.html".to_string())?
-        };
-        let meta = std::fs::metadata(&html_path).map_err(|e| format!("读取预览元信息失败: {e}"))?;
-        if meta.len() > PREVIEW_HTML_MAX_BYTES {
-            return Err(format!(
-                "预览文件过大（{}MB），已拒绝渲染",
-                meta.len() / 1024 / 1024
-            ));
-        }
-        let html = std::fs::read_to_string(&html_path).map_err(|e| format!("读取预览失败: {e}"))?;
-        Ok(PreviewResult {
-            plugin_id: manifest.id.clone(),
-            plugin_name: manifest.name.clone(),
-            html,
-        })
-    });
-    let _ = std::fs::remove_dir_all(&temp);
+    // 生成插件子进程（最长 60s），放后台线程避免阻塞主线程
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let outcome = crate::plugins::contract::run_plugin(
+            &app,
+            &manifest.id,
+            &dir,
+            &request,
+            &[
+                "--input".into(),
+                path.clone(),
+                "--output-dir".into(),
+                temp.to_string_lossy().into_owned(),
+            ],
+            &[],
+            Duration::from_secs(60),
+            "plugin-progress",
+        );
+        let result = outcome.and_then(|outcome| {
+            let html_path = temp.join("preview.html");
+            let html_path = if html_path.exists() {
+                html_path
+            } else {
+                outcome
+                    .output
+                    .clone()
+                    .map(std::path::PathBuf::from)
+                    .ok_or_else(|| "插件未产出 preview.html".to_string())?
+            };
+            let meta = std::fs::metadata(&html_path).map_err(|e| format!("读取预览元信息失败: {e}"))?;
+            if meta.len() > PREVIEW_HTML_MAX_BYTES {
+                return Err(format!(
+                    "预览文件过大（{}MB），已拒绝渲染",
+                    meta.len() / 1024 / 1024
+                ));
+            }
+            let html = std::fs::read_to_string(&html_path).map_err(|e| format!("读取预览失败: {e}"))?;
+            Ok(PreviewResult {
+                plugin_id: manifest.id.clone(),
+                plugin_name: manifest.name.clone(),
+                html,
+            })
+        });
+        let _ = std::fs::remove_dir_all(&temp);
+        result
+    })
+    .await
+    .map_err(|e| format!("后台任务失败: {e}"))?;
     result
 }
 
