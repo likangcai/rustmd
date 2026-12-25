@@ -37,6 +37,7 @@ const DEFAULT_CONFIG: AppConfig = {
 
 /** Markdown 类扩展名（按 Markdown 渲染） */
 const MARKDOWN_EXTS = new Set(['md', 'markdown', 'mdown', 'mkd']);
+const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif']);
 
 /** 已知文本/代码扩展名（源码模式打开，按扩展名高亮） */
 export const TEXT_EXTS = new Set([
@@ -295,14 +296,18 @@ class App implements AppHost {
       const lower = name.toLowerCase();
       const isPdf = lower.endsWith('.pdf');
       const ext = lower.includes('.') ? (lower.split('.').pop() ?? '') : '';
+      // 图片为高频格式，直接内置预览（无需插件）；低频格式才走预览插件路由
+      const isImage = !info.isDir && !isPdf && IMAGE_EXTS.has(ext);
       // Markdown 类按 Markdown 渲染；其余（文本/代码/未知文本格式）以源码模式打开并按扩展名高亮
       const fileType: DocumentTab['fileType'] = info.isDir
         ? 'folder'
         : isPdf
           ? 'pdf'
-          : MARKDOWN_EXTS.has(ext)
-            ? 'markdown'
-            : 'text';
+          : isImage
+            ? 'image'
+            : MARKDOWN_EXTS.has(ext)
+              ? 'markdown'
+              : 'text';
       let content = '';
       let encoding = 'UTF-8';
       let eol = 'LF';
@@ -310,7 +315,7 @@ class App implements AppHost {
       let size = info.size;
       // 内置不处理的扩展名先查预览插件路由：已安装 → 插件渲染自包含 HTML；
       // 未安装 → 提示安装并回退文本打开；无路由 → 照旧文本打开
-      if (!info.isDir && !isPdf && !MARKDOWN_EXTS.has(ext) && ext !== 'html' && ext !== 'htm') {
+      if (!isImage && !info.isDir && !isPdf && !MARKDOWN_EXTS.has(ext) && ext !== 'html' && ext !== 'htm') {
         try {
           const route = await api.getPreviewRoute(ext);
           if (route?.installed) {
@@ -343,7 +348,7 @@ class App implements AppHost {
       }
       const tab = this.createTab({
         path, title: name, content, encoding, eol, hasBom,
-        readOnly: isPdf || info.isDir,
+        readOnly: isPdf || info.isDir || isImage,
         fileType,
         // HTML 文件默认网页渲染预览；其余文本/代码文件直接源码
         mode: fileType === 'markdown'

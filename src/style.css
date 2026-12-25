@@ -47,7 +47,7 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; overflow-x: clip; }
 body {
   font-family: var(--font-ui);
   font-size: calc(14px * var(--ui-font-scale));
@@ -55,7 +55,7 @@ body {
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
-#app { height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden; }
+#app { height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden; overflow-x: clip; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; border: none; background: none; }
 button:disabled { opacity: .45; cursor: not-allowed; }
@@ -182,7 +182,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .empty-state { padding: 34px; text-align: center; color: var(--text-faint); font-size: .9em; }
 
 /* Editor view */
-.editor-shell { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.editor-shell { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow-x: clip; }
 .tabs-wrap {
   position: relative; flex: none; display: flex; align-items: stretch; min-width: 0;
   background: var(--surface-2); border-bottom: 1px solid var(--border); user-select: none;
@@ -334,6 +334,9 @@ body.splitting { cursor: col-resize; user-select: none; }
   100% { background: transparent; }
 }
 .pdf-viewer { flex: 1; display: flex; flex-direction: column; align-items: center; overflow: auto; padding: 20px; gap: 16px; background: var(--surface-2); }
+/* 内置图片预览：中性背景衬托透明区域，居中限高，点击不穿透 */
+.image-viewer { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; overflow: auto; padding: 20px; background: var(--surface-2); }
+.image-view { max-width: 92%; max-height: 82vh; box-shadow: var(--shadow); background: #fff; border-radius: 4px; }
 .pdf-viewer canvas { box-shadow: var(--shadow); background: #fff; max-width: 100%; }
 .pdf-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; width: 100%; background: var(--surface); border-bottom: 1px solid var(--border); }
 .txt-editor .cm-editor { font-family: var(--font-mono); }

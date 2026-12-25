@@ -5,6 +5,7 @@
 ## [0.13.0] - 2026-12-25
 
 ### 新增
+- **内置图片预览**：双击 png/jpg/jpeg/gif/webp/bmp/ico/avif 直接居中预览（data URI 装载、限高不溢出），借鉴 mdput 的设计——高频常用格式内置主程序，低频/专业格式走插件扩展；图片扩展名同时从预览插件路由中排除，避免重复绑定
 - **预览插件契约落地**：清单新增 `preview: ["ext"...]` 字段；宿主启动/安装/卸载时自动重建「扩展名 → 预览插件」路由表（借鉴 VSCode 扩展与 Obsidian 社区插件）；内置处理器永远优先，未装插件时提示「安装 X 插件可预览该格式 / 以文本方式打开」二选一
 - **新增 epub_preview 社区插件**（聚合仓库）：纯 Rust 跨平台实现，EPUB → 自包含 HTML（按 spine 拼接、CSS 内联、图片转 data URI、剥离脚本），pack.mjs 透传 preview 字段至 index.json
 - **严格校验兜底**：preview 扩展名规范化（非法项丢弃并告警）、render_preview 输出 50MB 护栏、临时目录用完即清、产出 HTML 一律沙箱 iframe 展示

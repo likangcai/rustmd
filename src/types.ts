@@ -186,7 +186,7 @@ export interface DocumentTab {
   toc: TocItem[];
   frontmatter: FrontmatterEntry[];
   readOnly: boolean;
-  fileType: 'markdown' | 'text' | 'pdf' | 'folder';
+  fileType: 'markdown' | 'text' | 'pdf' | 'folder' | 'image';
   /** 由预览插件产出的 HTML（以沙箱 iframe 展示），打开即预览模式 */
   previewHtml?: boolean;
   viewScroll: number;
