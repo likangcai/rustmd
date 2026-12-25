@@ -482,10 +482,20 @@ class App implements AppHost {
       void this.updateConfig({ previewZoom: next });
     }, { passive: false });
     // 兜底：scrollIntoView/focus 会连带滚动隐藏溢出的 body，多标签溢出时造成整窗右移。
-    // 捕获阶段监听一切滚动，一旦根节点出现横向偏移立即归零（不影响内部滚动容器）。
-    window.addEventListener('scroll', () => {
-      if (document.documentElement.scrollLeft !== 0) document.documentElement.scrollLeft = 0;
-      if (document.body.scrollLeft !== 0) document.body.scrollLeft = 0;
+    // 捕获阶段监听一切滚动：
+    //  1) html/body 出现横向偏移立即归零；
+    //  2) 布局容器（本不应横向滚动）被 scrollIntoView/focus 程序化滚动时归零，
+    //     并在控制台报告来源，便于 DevTools 定位（编辑器/预览/标签栏等合法滚动容器不受影响）。
+    const layoutSelectors = ['#app', '.editor-shell', '.editor-body', '.editor-main', '.editor-host', '.preview-pane'];
+    window.addEventListener('scroll', (ev) => {
+      const target = ev.target;
+      if (!(target instanceof HTMLElement) || target.scrollLeft === 0) return;
+      const isRoot = target === document.documentElement || target === document.body;
+      const isLayout = layoutSelectors.some((sel) => target.matches(sel));
+      if (isRoot || isLayout) {
+        console.warn(`[rustmd] 已拦截横向滚动: ${target.id || target.className} (scrollLeft=${target.scrollLeft})`);
+        target.scrollLeft = 0;
+      }
     }, true);
   }
 }
