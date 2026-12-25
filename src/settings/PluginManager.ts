@@ -92,7 +92,7 @@ export class PluginManager {
       '添加社区插件源',
       '输入社区插件源的 index.json 地址（仅 HTTPS）',
       'https://example.com/rustmd-plugins/…/index.json',
-      '下一步',
+      '保存',
     );
     if (!url) return;
     try {
