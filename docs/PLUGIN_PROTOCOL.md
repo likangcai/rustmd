@@ -25,6 +25,7 @@ rustmd 的重型能力以独立插件（sidecar）形式按需安装，不载入
 - `entry`：相对插件目录的可执行入口（禁止绝对路径、`..`、`\` 与 `.` 段）。
 - `capabilities`：可执行能力列表，`*` 表示全部；宿主据此校验 `action` 是否允许，未声明的能力拒绝执行。
 - `timeoutSecs`：可选，默认 180 秒，上限 900 秒；超时强制结束子进程。
+- `preview`：可选（仅清单 index.json 条目），声明可只读预览的扩展名列表（小写、不含点，如 `["epub"]`）。宿主在启动与插件安装/卸载时据此自动重建「扩展名 → 预览插件」路由表；内置处理器永远优先。规范化校验：非法项（含点/符号/超长）丢弃并告警，不拒绝整个插件。
 
 **宿主 → 插件（stdin 单行 JSON）**：
 
@@ -39,7 +40,13 @@ rustmd 的重型能力以独立插件（sidecar）形式按需安装，不载入
 }
 ```
 
-`action` 取值：`export_typst`（`typst_export`）、`convert_to_md`（`convert_md`），或自定义插件自行声明的能力名；通用 `invoke_plugin` 命令可将 `action` 直接传给任意已安装插件。
+`action` 取值：`export_typst`（`typst_export`）、`convert_to_md`（`convert_md`）、`render_preview`（预览类插件），或自定义插件自行声明的能力名；通用 `invoke_plugin` 命令可将 `action` 直接传给任意已安装插件。
+
+**预览插件（`render_preview`）与自动绑定**：
+
+- 清单条目声明 `preview: ["epub"]` 后，宿主在启动与插件安装/卸载时自动重建「扩展名 → 预览插件」路由表（内置处理器永远优先）。
+- 用户打开对应扩展名的文件时，宿主以 `render_preview` 动作调用插件，产出**自包含 `preview.html`**（样式内联、图片转 data URI、剥离脚本），由沙箱 iframe 展示。
+- 严格校验兜底：产出 HTML 超过 50MB 拒绝渲染；临时目录用完即清；未安装插件时提示「安装 X 插件可预览该格式 / 以文本方式打开」二选一；插件失败回退文本打开。
 
 **插件 → 宿主（stdout 逐行 JSON，每行一个消息）**：
 
