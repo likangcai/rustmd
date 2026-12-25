@@ -68,6 +68,17 @@ rustmd 以 **纯 `.md` 文件为真相**（Git diff 友好，不采用私有容�
 - **平台化资产**：打包产物命名为 `<crate>-v<version>-<os>-<arch>.zip`（如 `typst-export-v0.1.1-windows-x86_64-typst_export.zip`），宿主按当前平台构造候选 URL，历史扁平命名自动兜底；不兼容当前平台的插件在卡片上禁用安装并说明原因
 - **跨平台打包**：本地仅 Windows 时，macOS/Linux 离线包由 GitHub Actions 三平台矩阵构建产出（`.github/workflows/plugins.yml`）：手动触发取 artifacts，或推送 tag `plugins` 自动发布到 Releases（详见 [docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md) 第 5 节）
 
+**社区插件（[`rustmd-community-plugins`](https://github.com/likangcai/rustmd-community-plugins)）**：在插件管理页添加社区源 `index.json` 后在线安装，或直接导入离线包。
+
+| 插件 | 功能 |
+|---|---|
+| `csv_to_md` | CSV → Markdown 表格（引号字段/竖线转义） |
+| `epub_preview` | EPUB → 自包含 HTML 只读预览（`preview` 契约，沙箱展示） |
+| `image_preview` | 图片只读预览（png/jpg/gif/webp 等，`preview` 契约） |
+| `hello_community` | 社区插件参考实现 |
+
+**预览插件契约**：清单声明 `preview: ["ext"...]` 后，宿主自动建立「扩展名 → 插件」路由表——装好即生效，无需配置；未安装时提示安装或以文本方式打开。详见 [docs/PLUGIN_PROTOCOL.md](docs/PLUGIN_PROTOCOL.md) 与 [docs/COMMUNITY_PLUGINS_PLAN.md](docs/COMMUNITY_PLUGINS_PLAN.md)。
+
 **重新打包与发布流程**：
 
 ```bash
