@@ -181,3 +181,4 @@ Phase 0–2 合计约 2–3 个工作日，多为脚手架与 CI 工作；宿主
 - **回写机制**：CI（offline-package 任务）在 tag 推送后下载三平台 artifacts → `pack.mjs --sync-offline` 按平台分发 → 提交回仓库；本地 `node pack.mjs` 打包后同样自动同步当前平台目录。
 - **主程序不增设该目录**：官方插件包已有 Releases + builtin_catalog 渠道，主包保持轻量。
 - **体积治理**：目录只保留最新版，git 历史虽会累积但单版本仅数 MB；如需瘦身可低频执行历史清理（rebase/filter），不作为常规流程。
+- **已知限制**：清单条目为单 downloadUrl，多平台 zip 各自发布到 Releases 后存在"最后一个 CI 平台覆盖 index.json"的竞态；后续增强为 `downloadUrls` 分平台映射 + 分平台 sha256（宿主按当前平台选择候选），并支持 Gitee raw 源地址作为国内备用渠道。添加社区源失败时（404 等）不落盘，属校验前置的正确行为。
