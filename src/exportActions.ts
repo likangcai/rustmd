@@ -209,8 +209,19 @@ export async function performExport(
         return;
       }
       case 'pdf': {
-        const doc = await api.exportPdfWebView(source.title, source.html);
-        printHtml(source.title, doc);
+        const out =
+          filePath ?? (await pickSavePath(`${source.title}.pdf`, [{ name: 'PDF', extensions: ['pdf'] }]));
+        if (!out) return;
+        try {
+          // 优先无头 Edge/Chrome 直接产出 PDF 文件，不经打印对话框
+          await api.exportPdfHeadless(source.title, source.html, undefined, out);
+          toast(`已导出：${out}`, 'success');
+        } catch (e) {
+          // 无可用 Edge/Chrome 时才回退打印流程（打印对话框中可选「另存为 PDF」）
+          toast(`直接导出 PDF 失败（${String(e)}），已回退到打印方式`, 'info');
+          const doc = await api.exportPdfWebView(source.title, source.html);
+          printHtml(source.title, doc);
+        }
         return;
       }
       case 'typst-pdf':
