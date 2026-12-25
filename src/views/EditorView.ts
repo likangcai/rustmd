@@ -300,6 +300,8 @@ export class EditorView {
     this.sidebar.classList.toggle('collapsed', !this.sidebarVisible);
     // 状态栏刷新必须在 sidebarVisible 更新之后：目录按钮高亮依赖最新侧栏状态
     this.renderStatus();
+    // 导航入口的「预览/编辑」文案随工作模式同步
+    this.host.renderNav();
     this.editorHost.classList.toggle('txt-editor', tab.fileType === 'text');
 
     if (tab.fileType === 'folder') {
@@ -425,9 +427,10 @@ export class EditorView {
     const isFolder = tab?.fileType === 'folder';
     const ext = tab?.path?.slice(tab.path.lastIndexOf('.') + 1).toLowerCase() ?? '';
     const isHtml = isTxt && (ext === 'html' || ext === 'htm');
-    // text 非 html 没有阅读视图：reading 一律按源码显示，避免编辑区空白
-    const effectiveMode: WorkMode = isTxt && !isHtml && mode === 'reading' ? 'source' : mode;
-    const readingHtml = isHtml && effectiveMode === 'reading';
+    // text 非 html 没有阅读视图：reading 一律按源码显示，避免编辑区空白；
+    // 预览插件产出的 HTML 标签（previewHtml）例外，reading 即沙箱预览
+    const effectiveMode: WorkMode = isTxt && !isHtml && !tab?.previewHtml && mode === 'reading' ? 'source' : mode;
+    const readingHtml = (isHtml || tab?.previewHtml === true) && effectiveMode === 'reading';
     this.toolbar.style.display = !isPdf && !isFolder && effectiveMode !== 'reading' ? 'flex' : 'none';
     this.editorPane.classList.toggle('hidden', isPdf || isFolder || effectiveMode === 'reading');
     this.previewPane.classList.toggle('hidden', isPdf || isFolder || isTxt || effectiveMode === 'source');
@@ -603,7 +606,7 @@ export class EditorView {
       );
     } else if (tab.fileType === 'text') {
       const textExt = tab.path?.slice(tab.path.lastIndexOf('.') + 1).toLowerCase() ?? '';
-      const isHtmlFile = textExt === 'html' || textExt === 'htm';
+      const isHtmlFile = textExt === 'html' || textExt === 'htm' || tab.previewHtml === true;
       if (isHtmlFile) {
         this.statusRight.append(
           h('button', {
@@ -664,6 +667,7 @@ export class EditorView {
     void this.refreshPreview();
     requestAnimationFrame(() => this.editor?.view.requestMeasure());
     this.renderStatus();
+    this.host.renderNav();
   }
 
   private async onFileAction(action: string) {

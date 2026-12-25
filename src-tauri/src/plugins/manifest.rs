@@ -42,6 +42,29 @@ pub struct PluginManifest {
     /// 官方清单资产带 `-os-arch` 平台架构后缀；社区清单默认关闭以沿用自定义命名。
     #[serde(default)]
     pub asset_platform_aware: bool,
+    /// 可预览的扩展名列表（小写、不含点），如 ["epub", "xlsx"]。非法项在规范化时丢弃。
+    #[serde(default)]
+    pub preview: Option<Vec<String>>,
+}
+
+/// 规范化 preview 声明：去点、小写、仅 [a-z0-9]{1,8}、去重；非法项直接丢弃并告警
+/// （不拒绝整个插件，与 VSCode 对 manifest 单字段错误的宽容策略一致）。
+pub fn normalized_preview(m: &PluginManifest) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Some(list) = &m.preview {
+        for ext in list {
+            let ext = ext.trim().trim_start_matches('.').to_lowercase();
+            let valid = !ext.is_empty()
+                && ext.len() <= 8
+                && ext.chars().all(|c| c.is_ascii_alphanumeric());
+            if valid && !out.contains(&ext) {
+                out.push(ext);
+            } else if !valid {
+                eprintln!("插件 {} 的 preview 扩展名非法，已忽略: {:?}", m.id, ext);
+            }
+        }
+    }
+    out
 }
 
 /// 插件不兼容/失败的结构化原因，UI 据此给出可操作的提示。
@@ -318,6 +341,7 @@ pub fn builtin_catalog() -> Vec<PluginManifest> {
             changelog: Some("多页 PNG 打包 ZIP；frontmatter 自动剥离".into()),
             source: None,
             asset_platform_aware: true,
+            preview: None,
         },
         PluginManifest {
             id: "cjk_fonts".into(),
@@ -340,6 +364,7 @@ pub fn builtin_catalog() -> Vec<PluginManifest> {
             changelog: None,
             source: None,
             asset_platform_aware: true,
+            preview: None,
         },
         PluginManifest {
             id: "omml_word".into(),
@@ -362,6 +387,7 @@ pub fn builtin_catalog() -> Vec<PluginManifest> {
             changelog: None,
             source: None,
             asset_platform_aware: true,
+            preview: None,
         },
         PluginManifest {
             id: "convert_md".into(),
@@ -384,6 +410,7 @@ pub fn builtin_catalog() -> Vec<PluginManifest> {
             changelog: Some("0.1.1：补全 manifest 必填字段，修复离线导入失败".into()),
             source: None,
             asset_platform_aware: true,
+            preview: None,
         },
         PluginManifest {
             id: "shell_integration".into(),
@@ -406,6 +433,7 @@ pub fn builtin_catalog() -> Vec<PluginManifest> {
             changelog: None,
             source: None,
             asset_platform_aware: true,
+            preview: None,
         },
     ]
 }
@@ -474,7 +502,26 @@ mod tests {
             changelog: None,
             source: None,
             asset_platform_aware: true,
+            preview: None,
         }
+    }
+
+    #[test]
+    fn normalized_preview_filters_illegal_extensions() {
+        let mut m = sample("p", "0.1.0", 1);
+        m.preview = Some(vec![
+            "EPUB".into(),
+            ".xlsx".into(),
+            "a_b".into(),
+            "toolongext".into(),
+            "epub".into(),
+            "md".into(),
+        ]);
+        // 点号剥离、大写转小写、重复去重；含下划线与超长项按非法丢弃
+        assert_eq!(
+            normalized_preview(&m),
+            vec!["epub".to_string(), "xlsx".to_string(), "md".to_string()]
+        );
     }
 
     #[test]

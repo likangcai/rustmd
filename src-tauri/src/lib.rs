@@ -62,6 +62,8 @@ pub fn run() {
             commands::export_docx_light,
             commands::export_typst,
             commands::invoke_plugin,
+            commands::get_preview_route,
+            commands::preview_file_with_plugin,
             commands::open_output_dir,
             commands::list_plugins,
             commands::list_plugin_sources,

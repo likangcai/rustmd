@@ -17,4 +17,6 @@ export interface AppHost {
   navigate(view: AppView): void;
   getRecentFiles(): Promise<RecentFile[]>;
   onTabChanged(): void;
+  /** 同步顶栏导航按钮（active 态与「预览/编辑」动态文案）。 */
+  renderNav(): void;
 }
