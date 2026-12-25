@@ -207,7 +207,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .tabs-scroll-btn.right { box-shadow: -2px 0 6px rgba(0, 0, 0, .12); }
 .doc-tab {
   display: flex; align-items: center; gap: 7px; padding: 0 12px;
-  flex: 0 1 240px; min-width: 40px; max-width: 240px;
+  flex: 1 1 auto; min-width: 0; max-width: 240px;
   border-right: 1px solid var(--border); color: var(--text-muted); font-size: .88em;
   background: var(--surface-2);
 }
