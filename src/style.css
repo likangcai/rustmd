@@ -231,7 +231,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .toolbar .tool-btn:hover { background: var(--surface-hover); color: var(--text); }
 .toolbar .tool-btn.active { background: var(--accent-soft); color: var(--accent); }
 
-.editor-body { flex: 1; display: flex; min-height: 0; min-width: 0; overflow: hidden; }
+.editor-body { flex: 1; display: flex; min-height: 0; min-width: 0; overflow: hidden; overflow-x: clip; }
 .sidebar-panel {
   width: 232px; flex: none; background: var(--surface); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
@@ -260,12 +260,12 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .tree-item .tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree-item .tree-icon { width: 16px; text-align: center; flex: none; opacity: .75; }
 
-.editor-main { flex: 1; display: flex; min-width: 0; min-height: 0; overflow: hidden; }
+.editor-main { flex: 1; display: flex; min-width: 0; min-height: 0; overflow: hidden; overflow-x: clip; }
 .editor-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface); }
 .editor-pane.hidden { display: none; }
-.preview-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--border); }
+.preview-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-x: clip; background: var(--surface); border-left: 1px solid var(--border); }
 .preview-pane.hidden { display: none; }
-.editor-host { flex: 1; min-height: 0; overflow: hidden; }
+.editor-host { flex: 1; min-height: 0; overflow: hidden; overflow-x: clip; }
 .editor-host .cm-editor { height: 100%; font-size: calc(var(--editor-font-size, 14px) * 1px); }
 .editor-host .cm-editor.cm-focused { outline: none; }
 .editor-host .cm-scroller { font-family: var(--font-mono); line-height: 1.65; overscroll-behavior: contain; overflow: auto; }

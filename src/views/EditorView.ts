@@ -406,7 +406,7 @@ export class EditorView {
       });
       node.append(
         h('span', { text: tab.fileType === 'pdf' ? '📕' : tab.fileType === 'folder' ? '📁' : tab.fileType === 'text' ? '📃' : '📄' }),
-        h('span', { class: 'tab-title', text: tab.title, title: tab.path ?? tab.title }),
+        h('span', { class: 'tab-title', text: tab.title, title: tab.path?.replace(/\\/g, '/') ?? tab.title }),
       );
       if (tab.dirty) node.append(h('span', { class: 'dirty-dot' }));
       node.append(h('button', {
