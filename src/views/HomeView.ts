@@ -120,9 +120,10 @@ export class HomeView {
         const tr = h('tr', {
           onclick: () => { if (r.path) this.host.openPath(r.path); },
         });
+        const displayPath = r.path.replace(/\\/g, '/');
         tr.append(
-          h('td', { class: 'col-name', text: r.name, title: r.path }),
-          h('td', { class: 'col-path', text: elideMiddle(r.path, 72), title: r.path }),
+          h('td', { class: 'col-name', text: r.name, title: displayPath }),
+          h('td', { class: 'col-path', text: elideMiddle(displayPath, 72), title: displayPath }),
           h('td', { class: 'col-time', text: formatTime(r.openedAt) }),
           h('td', { class: 'col-size', text: formatSize(r.size) }),
           h('td', {}, h('button', {
