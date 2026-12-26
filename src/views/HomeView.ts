@@ -120,7 +120,7 @@ export class HomeView {
         const tr = h('tr', {
           onclick: () => { if (r.path) this.host.openPath(r.path); },
         });
-        const displayPath = r.path.replace(/\\/g, '/');
+        const displayPath = r.path.replace(/^\/\/\?\//, '').replace(/\\/g, '/');
         tr.append(
           h('td', { class: 'col-name', text: r.name, title: displayPath }),
           h('td', { class: 'col-path', text: elideMiddle(displayPath, 72), title: displayPath }),

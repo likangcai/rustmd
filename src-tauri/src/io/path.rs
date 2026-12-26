@@ -59,14 +59,20 @@ pub fn normalize_path(raw: &str) -> Result<PathBuf, String> {
         };
         let abs_str = abs.to_string_lossy().replace('/', r"\");
         // UNC 路径需转换为 \\?\UNC\server\share\...，而非直接在 \\server 前加 \\?\
+        // \\?\ 扩展前缀仅超长路径（>260 字符）需要；普通路径返回原始形式，
+        // 避免前缀泄漏到最近列表/文件对话框（归一化后显示为 //?/）
         let prefixed = if abs_str.starts_with(r"\\") && !abs_str.starts_with(r"\\?\") {
             format!(r"\\?\UNC\{}", abs_str.trim_start_matches(r"\\"))
         } else if abs_str.starts_with(r"\\?\") {
-            abs_str
+            abs_str.clone()
         } else {
             format!(r"\\?\{}", abs_str)
         };
-        Ok(PathBuf::from(prefixed))
+        if abs_str.len() >= 260 || abs_str.starts_with(r"\\?\UNC\") || abs_str.starts_with(r"\\") {
+            Ok(PathBuf::from(prefixed))
+        } else {
+            Ok(PathBuf::from(abs_str))
+        }
     }
     #[cfg(not(windows))]
     {
@@ -136,8 +142,11 @@ pub fn safe_join(base: &str, child: &str) -> Result<PathBuf, String> {
     if child_path.is_absolute() {
         return Err("不允许绝对路径".into());
     }
-    let joined = base_path.join(child_path);
-    if !joined.starts_with(&base_path) {
+    // 先解析 .. 再做包含校验：`base/../escape.md` 必须判为越界
+    let joined_raw = base_path.join(child_path);
+    let joined = normalize_path(&joined_raw.to_string_lossy())?;
+    let strip = |p: &Path| p.to_string_lossy().replace(r"\\?\", "");
+    if !strip(&joined).starts_with(&strip(&base_path)) {
         return Err("路径越界".into());
     }
     Ok(joined)
