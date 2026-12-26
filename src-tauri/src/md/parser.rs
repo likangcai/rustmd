@@ -78,7 +78,8 @@ fn extract_frontmatter(src: &str) -> (Vec<FrontmatterEntry>, &str, usize) {
 /// （占位行按原块字节数空格填充、总行数不变，源码行/字节映射不受影响），
 /// HTML 渲染完成后由 restore_math_blocks 还原为公式 span。
 fn protect_math_blocks(src: &str) -> (String, Vec<(String, String)>) {
-    let lines: Vec<&str> = src.lines().collect();
+    // 使用 split('\n') 而非 lines()，保留 CRLF 的 '\r'，保证逐行字节内容与行数不变
+    let lines: Vec<&str> = src.split('\n').collect();
     let mut out: Vec<String> = Vec::with_capacity(lines.len());
     let mut math_blocks: Vec<(String, String)> = Vec::new();
     // 围栏代码块（``` / ~~~）内的 $$ 行不是公式，必须跳过
@@ -105,10 +106,10 @@ fn protect_math_blocks(src: &str) -> (String, Vec<(String, String)>) {
                 let latex = lines[i + 1..close].join("\n");
                 let ph = format!("MATHBLOCKPLACEHOLDER{}", math_blocks.len());
                 math_blocks.push((ph.clone(), latex));
-                // 占位行填充至原块字节宽度（含换行），保证后续内容的字节偏移不变
-                let orig_len: usize = lines[i..=close].iter().map(|l| l.len() + 1).sum();
+                // 占位行填充至原块各行字节总宽，保证后续内容的字节偏移不变
+                let orig_len: usize = lines[i..=close].iter().map(|l| l.len()).sum();
                 let mut padded = ph.clone();
-                let target = orig_len.saturating_sub(1);
+                let target = orig_len;
                 if padded.len() < target {
                     padded.push_str(&" ".repeat(target - padded.len()));
                 }
@@ -178,11 +179,14 @@ fn sanitize_html(raw: &str) -> String {
 
 pub fn parse_markdown(src: &str) -> ParsedDoc {
     let (frontmatter, body, body_start) = extract_frontmatter(src);
-    let line_index = LineIndex::new(src);
+    // frontmatter 之后正文起始行（1-based 偏移 = 前面 '\n' 的个数）
+    let body_start_line = src[..body_start].bytes().filter(|&b| b == b'\n').count();
     // 多行 $$ 块保护：块内的裸 = / - 行会触发 CommonMark setext 标题解析，
     // 把公式段落腰斩成「标题 + 残留文本」（示例文档《矩阵表示》实际写法）。
-    // 占位替换保持总行数与字节数不变，源码行映射不受影响。
+    // 占位替换保持行数不变，因此基于替换后 body 的行索引加 body_start_line
+    // 即可精确映射回原始源码行号（不受 CRLF 与占位长度影响）。
     let (body, math_blocks) = protect_math_blocks(body);
+    let line_index = LineIndex::new(&body);
     let mut options = Options::ENABLE_GFM
         | Options::ENABLE_TABLES
         | Options::ENABLE_FOOTNOTES
@@ -211,7 +215,7 @@ pub fn parse_markdown(src: &str) -> ParsedDoc {
             Event::Start(Tag::Heading { level, id, .. }) => {
                 in_heading = true;
                 heading_level = *level as u8;
-                heading_byte = body_start + range.start;
+                heading_byte = range.start;
                 heading_text.clear();
                 heading_explicit_id = id.as_ref().map(|s| s.to_string());
             }
@@ -276,15 +280,12 @@ pub fn parse_markdown(src: &str) -> ParsedDoc {
     let mut anchors = Vec::with_capacity(blocks.len());
 
     for (idx, (start_byte, end_byte, block_events)) in blocks.into_iter().enumerate() {
-        let abs_start = body_start + start_byte;
-        let abs_end = body_start + end_byte;
-        let start_line = line_index.line_of(abs_start);
-        let end_line = line_index.line_of(abs_end.saturating_sub(1).max(abs_start));
+        let start_line = line_index.line_of(start_byte) + body_start_line;
+        let end_line = line_index.line_of(end_byte.saturating_sub(1).max(start_byte)) + body_start_line;
         let html_id = format!("blk-{idx}");
 
         let mut render_events: Vec<Event<'_>> = Vec::with_capacity(block_events.len());
         for (event, range) in block_events {
-            let abs = body_start + range.start;
             let event = match event {
                 Event::Start(Tag::Heading {
                     level,
@@ -294,7 +295,7 @@ pub fn parse_markdown(src: &str) -> ParsedDoc {
                 }) => {
                     let anchor = headings
                         .iter()
-                        .find(|h| h.byte == abs)
+                        .find(|h| h.byte == range.start)
                         .map(|h| h.anchor_id.clone());
                     let new_id = anchor.or(id.map(|s| s.to_string())).map(CowStr::from);
                     Event::Start(Tag::Heading {
@@ -332,7 +333,7 @@ pub fn parse_markdown(src: &str) -> ParsedDoc {
         .map(|h| TocItem {
             level: h.level,
             text: h.text.clone(),
-            source_line: line_index.line_of(h.byte),
+            source_line: line_index.line_of(h.byte) + body_start_line,
             anchor_id: h.anchor_id.clone(),
         })
         .collect();
@@ -459,5 +460,21 @@ mod tests {
         assert!(!doc.html.contains("$$"), "公式内容不应残留 $$ 定界符");
         // setext 标题不应吃掉公式内容
         assert!(!doc.html.contains("<h1>"), "公式块不应被解析为 setext 标题: {}", doc.html);
+    }
+
+    #[test]
+    fn crlf_and_math_block_keep_exact_source_lines() {
+        // 回归：CRLF 与 $$ 占位曾导致源码行号映射持续漂移，破坏编辑↔预览双向同步
+        let crlf = "# 标题\r\n\r\n第一段\r\n\r\n## 目标\r\n";
+        let doc = parse_markdown(crlf);
+        assert_eq!(doc.toc.len(), 2);
+        assert_eq!(doc.toc[1].source_line, 5);
+        assert!(doc.html.contains("data-source-line=\"5\""), "CRLF 目标行应为 5: {}", doc.html);
+
+        let with_math = "引言\n\n$$\na = 1\n$$\n\n## 目标\n";
+        let doc = parse_markdown(with_math);
+        assert_eq!(doc.toc.len(), 1);
+        assert_eq!(doc.toc[0].source_line, 7);
+        assert!(doc.html.contains("data-source-line=\"7\""), "公式块后标题应为第 7 行: {}", doc.html);
     }
 }

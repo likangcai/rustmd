@@ -114,8 +114,9 @@ pub fn update_config(
     state: State<'_, AppState>,
     patch: serde_json::Value,
 ) -> Result<AppConfig, String> {
-    let cfg = state.config.read().unwrap().clone();
-    let json = serde_json::to_value(&cfg).map_err(|e| e.to_string())?;
+    // 读-改-写全程持有写锁，避免连续快速修改配置时后写覆盖先写
+    let mut guard = state.config.write().unwrap();
+    let json = serde_json::to_value(&*guard).map_err(|e| e.to_string())?;
     let mut merged = match json {
         serde_json::Value::Object(map) => map,
         _ => return Err("配置格式错误".into()),
@@ -125,11 +126,11 @@ pub fn update_config(
             merged.insert(k.clone(), v.clone());
         }
     }
-    let updated: AppConfig =
+    let mut updated: AppConfig =
         serde_json::from_value(serde_json::Value::Object(merged)).map_err(|e| e.to_string())?;
-    let mut updated = updated;
     updated.normalize();
-    *state.config.write().unwrap() = updated.clone();
+    *guard = updated.clone();
+    drop(guard);
     state.save_config()?;
     let _ = app.emit("config-changed", &updated);
     Ok(updated)
@@ -341,7 +342,8 @@ pub struct PreviewRoute {
 fn find_preview_route(app: &AppHandle, state: &AppState, ext: &str) -> Option<PreviewRoute> {
     let ext = ext.to_lowercase();
     let sources = state.config.read().ok()?.community_sources.clone();
-    let (catalog, _) = installer::plugin_catalog_with_sources(&sources);
+    // 走带 TTL 缓存的合并目录，避免每次打开文件都在主线程同步抓取社区源
+    let (catalog, _) = state.merged_plugin_catalog(&sources);
     let mut fallback: Option<PreviewRoute> = None;
     for m in catalog {
         if compatibility_issue(&m).is_some() || !normalized_preview(&m).contains(&ext) {
@@ -369,12 +371,16 @@ fn find_preview_route(app: &AppHandle, state: &AppState, ext: &str) -> Option<Pr
 
 /// 查询某扩展名的预览插件路由（未命中返回 None）。
 #[tauri::command]
-pub fn get_preview_route(
+pub async fn get_preview_route(
     app: AppHandle,
     ext: String,
-    state: State<'_, AppState>,
-) -> Option<PreviewRoute> {
-    find_preview_route(&app, &state, &ext)
+) -> Result<Option<PreviewRoute>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        find_preview_route(&app, &state, &ext)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// 预览产出 HTML 的体积护栏：超过 50MB 拒绝渲染。
@@ -402,19 +408,25 @@ pub async fn preview_file_with_plugin(
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     let sources = state.config.read().unwrap().community_sources.clone();
-    let (catalog, _) = installer::plugin_catalog_with_sources(&sources);
+    let (catalog, _) = state.merged_plugin_catalog(&sources);
     let manifest = catalog
         .into_iter()
         .find(|m| {
-            compatibility_issue(&m).is_none()
-                && normalized_preview(&m).contains(&ext)
+            path_util::is_safe_plugin_id(&m.id)
+                && compatibility_issue(m).is_none()
+                && normalized_preview(m).contains(&ext)
                 && runtime::is_installed(&app, &m.id)
         })
         .ok_or_else(|| "未安装可预览该格式的插件".to_string())?;
     let (_, dir) =
         runtime::active_plugin(&app, &manifest.id).ok_or_else(|| "插件目录缺失".to_string())?;
 
-    let temp = std::env::temp_dir().join(format!("rustmd-preview-{}-{}", manifest.id, std::process::id()));
+    // 每次预览独立临时目录，避免并发预览互相删除 preview.html
+    let temp = std::env::temp_dir().join(format!(
+        "rustmd-preview-{}-{}",
+        manifest.id,
+        uuid::Uuid::new_v4()
+    ));
     std::fs::create_dir_all(&temp).map_err(|e| format!("创建临时目录失败: {e}"))?;
 
     let request = crate::plugins::contract::PluginRequest {
@@ -447,11 +459,13 @@ pub async fn preview_file_with_plugin(
             let html_path = if html_path.exists() {
                 html_path
             } else {
-                outcome
+                let rel = outcome
                     .output
                     .clone()
-                    .map(std::path::PathBuf::from)
-                    .ok_or_else(|| "插件未产出 preview.html".to_string())?
+                    .ok_or_else(|| "插件未产出 preview.html".to_string())?;
+                // 插件返回的 output 视为不可信输入，必须限制在本次临时目录内
+                path_util::resolve_within_base(&temp, &rel)
+                    .ok_or_else(|| "插件返回的预览路径越界".to_string())?
             };
             let meta = std::fs::metadata(&html_path).map_err(|e| format!("读取预览元信息失败: {e}"))?;
             if meta.len() > PREVIEW_HTML_MAX_BYTES {
@@ -486,9 +500,10 @@ pub fn open_output_dir(app: AppHandle, path: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn list_plugins(app: AppHandle) -> Vec<PluginCard> {
     let state = app.state::<AppState>();
-    let installed = state.installed_plugins.read().unwrap();
-    // 官方清单 + 社区源动态合并（官方优先，同 id 社区条目跳过；拉取失败的源跳过）
+    // 先复制快照并释放读锁，避免社区源网络抓取期间阻塞安装进度写锁
+    let installed = state.installed_plugins.read().unwrap().clone();
     let sources: Vec<String> = state.config.read().unwrap().community_sources.clone();
+    // 官方清单 + 社区源动态合并（官方优先，同 id 社区条目跳过；拉取失败的源跳过）
     let (all, warnings) = state.merged_plugin_catalog(&sources);
     for w in &warnings {
         eprintln!("{w}");
@@ -677,8 +692,16 @@ pub fn retry_convert(
 }
 
 #[tauri::command]
-pub fn check_update() -> UpdateInfo {
-    check_for_update()
+pub async fn check_update() -> UpdateInfo {
+    tauri::async_runtime::spawn_blocking(check_for_update)
+        .await
+        .unwrap_or_else(|_| UpdateInfo {
+            current_version: env!("CARGO_PKG_VERSION").to_string(),
+            latest_version: String::new(),
+            available: false,
+            download_url: None,
+            message: "检查更新失败".into(),
+        })
 }
 
 #[tauri::command]

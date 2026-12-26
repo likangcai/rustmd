@@ -59,6 +59,12 @@ class App implements AppHost {
   private convertView: ConvertView;
   private settingsView: SettingsView;
   private navButtons = new Map<AppView, HTMLButtonElement>();
+  /** 配置写入序号与在途计数：防止快速连续调参时旧响应/旧广播覆盖新值 */
+  private configSeq = 0;
+  private appliedConfigSeq = 0;
+  private pendingConfigWrites = 0;
+  /** 并发打开同一路径时防重入（pathInfo/readTextFile 之前先占位） */
+  private openingPaths = new Set<string>();
 
   get activeTab(): DocumentTab | null {
     return this.tabs.find((t) => t.id === this.activeTabId) ?? null;
@@ -129,6 +135,8 @@ class App implements AppHost {
     if (isTauri()) {
       listenEvent<string>('open-path', (path) => { void this.openPath(path); }).catch(() => {});
       listenEvent<AppConfig>('config-changed', (cfg) => {
+        // 本窗口自身发起的写入已由 updateConfig 按序号应用，忽略乱序广播
+        if (this.pendingConfigWrites > 0) return;
         this.config = cfg;
         this.applyConfig();
         window.dispatchEvent(new CustomEvent('rustmd:config-changed'));
@@ -205,16 +213,24 @@ class App implements AppHost {
   }
 
   async updateConfig(patch: Partial<AppConfig>) {
+    const seq = ++this.configSeq;
     this.config = { ...this.config, ...patch };
     this.applyConfig();
     window.dispatchEvent(new CustomEvent('rustmd:config-changed'));
+    this.pendingConfigWrites++;
     try {
-      this.config = await api.updateConfig(patch);
-      this.applyConfig();
-      // IPC 确认后再同步一次，保证设置页/编辑器状态与持久化值一致
-      window.dispatchEvent(new CustomEvent('rustmd:config-changed'));
+      const saved = await api.updateConfig(patch);
+      // 仅当没有更新的写入在途时才回填服务端返回值，避免旧响应覆盖新值
+      if (seq > this.appliedConfigSeq && seq === this.configSeq) {
+        this.appliedConfigSeq = seq;
+        this.config = saved;
+        this.applyConfig();
+        window.dispatchEvent(new CustomEvent('rustmd:config-changed'));
+      }
     } catch (e) {
       toast(`保存设置失败：${String(e)}`, 'error');
+    } finally {
+      this.pendingConfigWrites--;
     }
   }
 
@@ -290,6 +306,8 @@ class App implements AppHost {
       this.onTabChanged();
       return;
     }
+    if (this.openingPaths.has(path)) return;
+    this.openingPaths.add(path);
     const name = path.split(/[\\/]/).pop() ?? path;
     try {
       const info = await api.pathInfo(path);
@@ -324,6 +342,8 @@ class App implements AppHost {
           const route = await api.getPreviewRoute(ext);
           if (route?.installed) {
             const res = await api.previewFileWithPlugin(path);
+            const dup = this.tabs.find((t) => t.path === path);
+            if (dup) { this.activeTabId = dup.id; this.onTabChanged(); return; }
             const tab = this.createTab({
               path, title: name, content: res.html, encoding: 'UTF-8', eol: 'LF', hasBom: false,
               readOnly: true, fileType: 'text', previewHtml: true, mode: 'reading',
@@ -350,6 +370,8 @@ class App implements AppHost {
         hasBom = file.hasBom;
         size = new TextEncoder().encode(content).length;
       }
+      const dup = this.tabs.find((t) => t.path === path);
+      if (dup) { this.activeTabId = dup.id; this.onTabChanged(); return; }
       const tab = this.createTab({
         path, title: name, content, encoding, eol, hasBom,
         readOnly: isPdf || info.isDir || isImage,
@@ -372,6 +394,8 @@ class App implements AppHost {
       }
     } catch (e) {
       toast(`打开文件失败：${String(e)}`, 'error');
+    } finally {
+      this.openingPaths.delete(path);
     }
   }
 
@@ -385,15 +409,22 @@ class App implements AppHost {
       ]);
       if (!target) return false;
     }
+    // 快照本次待写内容：IPC 期间若用户继续输入，不能把新内容误标为已保存
+    const snapshot = tab.content;
     try {
-      await api.writeTextFile(target, tab.content, tab.encoding, tab.eol, tab.hasBom);
+      await api.writeTextFile(target, snapshot, tab.encoding, tab.eol, tab.hasBom);
       tab.path = target;
       tab.title = target.split(/[\\/]/).pop() ?? tab.title;
-      tab.dirty = false;
+      const changedDuringSave = tab.content !== snapshot;
+      tab.dirty = changedDuringSave;
       this.editorView.renderTabsBar();
       this.editorView.render();
-      toast(`${t('statusSaved')}：${tab.title}`, 'success');
-      return true;
+      if (changedDuringSave) {
+        toast('保存期间有新输入，请再次保存', 'info');
+      } else {
+        toast(`${t('statusSaved')}：${tab.title}`, 'success');
+      }
+      return !changedDuringSave;
     } catch (e) {
       toast(`保存失败：${String(e)}`, 'error');
       return false;

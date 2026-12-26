@@ -12,6 +12,7 @@ export class FileTree {
   private parentPath: string | null = null;
   /** 渲染代数：每次 render 递增；异步渲染过程中若代数已过期则放弃，防止并发渲染交错追加出重复条目 */
   private renderGen = 0;
+  private loadGen = 0;
 
   constructor(
     private onOpenFile: (path: string) => void,
@@ -21,9 +22,12 @@ export class FileTree {
   }
 
   async load(rootPath: string) {
+    const gen = ++this.loadGen;
+    const parent = await this.resolveParent(rootPath);
+    if (gen !== this.loadGen) return;
     this.rootPath = rootPath;
+    this.parentPath = parent;
     this.expanded.clear();
-    await this.resolveParent();
     await this.render();
   }
 
@@ -39,19 +43,16 @@ export class FileTree {
     return this.parentPath !== null;
   }
 
-  private async resolveParent() {
-    this.parentPath = null;
-    if (!this.rootPath) return;
+  private async resolveParent(rootPath: string): Promise<string | null> {
+    if (!rootPath) return null;
     try {
-      const info = await api.pathInfo(this.rootPath);
-      if (!info.exists) return;
-      const sep = Math.max(this.rootPath.lastIndexOf('/'), this.rootPath.lastIndexOf('\\'));
+      const info = await api.pathInfo(rootPath);
+      if (!info.exists) return null;
+      const sep = Math.max(rootPath.lastIndexOf('/'), rootPath.lastIndexOf('\\'));
       // 盘符根（如 C:\）没有上一级
-      if (sep > 0 && sep < this.rootPath.length - 1) {
-        this.parentPath = this.rootPath.slice(0, sep);
-      }
+      return sep > 0 && sep < rootPath.length - 1 ? rootPath.slice(0, sep) : null;
     } catch {
-      this.parentPath = null;
+      return null;
     }
   }
 

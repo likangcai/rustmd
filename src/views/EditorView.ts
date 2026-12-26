@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import { api, listenEvent } from '../api';
 import { CodeEditor } from '../editor/cm';
 import { buildToolbar } from '../editor/toolbar';
@@ -266,6 +267,8 @@ export class EditorView {
       this.editorPane.classList.add('hidden');
       this.previewPane.classList.add('hidden');
       this.pdfHost.classList.add('hidden');
+      this.imageHost.classList.add('hidden');
+      this.htmlHost.classList.add('hidden');
       // 关闭全部标签后清空侧边栏残留的旧文档目录并收起侧栏，
       // 避免「点击编辑按钮看到上一个文档的目录、实际窗口无数据」的错位
       this.tocPanel.setItems([]);
@@ -323,25 +326,33 @@ export class EditorView {
       this.editorPane.classList.add('hidden');
       this.previewPane.classList.add('hidden');
       this.pdfHost.classList.add('hidden');
+      this.imageHost.classList.add('hidden');
       if (tab.path) await this.fileTree.load(tab.path);
     } else if (tab.fileType === 'pdf' && tab.path) {
+      this.imageHost.classList.add('hidden');
       this.pdfHost.classList.remove('hidden');
       if (!this.pdfViewer) this.pdfViewer = new PdfViewer(this.pdfHost);
       await this.pdfViewer.load(tab.path);
     } else if (tab.fileType === 'image' && tab.path) {
       // 内置图片预览：data URI 装载，居中展示
+      this.pdfHost.classList.add('hidden');
       this.imageHost.classList.remove('hidden');
       const imgExt = tab.path.slice(tab.path.lastIndexOf('.') + 1).toLowerCase();
       const imgMime = `image/${imgExt === 'jpg' ? 'jpeg' : imgExt === 'ico' ? 'x-icon' : imgExt}`;
       const img = h('img', { class: 'image-view', title: tab.title }) as HTMLImageElement;
       img.src = await api.readFileBase64(tab.path, imgMime);
+      if (this.host.activeTabId !== tab.id) return;
       this.imageHost.replaceChildren(img);
+      return;
     } else {
       this.pdfHost.classList.add('hidden');
+      this.imageHost.classList.add('hidden');
       if (tabChanged) this.previewScroll.scrollTop = 0;
       await this.refreshPreview();
     }
 
+    // await 期间可能已切换到别的标签：此后不得用旧标签污染当前视图
+    if (this.host.activeTabId !== tab.id) return;
     if (tab.path && tab.fileType === 'markdown') {
       api.watchFile(tab.path).catch(() => {});
     }
@@ -462,6 +473,7 @@ export class EditorView {
     this.toolbar.style.display = !isPdf && !isFolder && !isImage && effectiveMode !== 'reading' ? 'flex' : 'none';
     this.editorPane.classList.toggle('hidden', isPdf || isFolder || isImage || effectiveMode === 'reading');
     this.previewPane.classList.toggle('hidden', isPdf || isFolder || isTxt || isImage || effectiveMode === 'source');
+    this.imageHost.classList.toggle('hidden', !isImage);
     // HTML 文件阅读模式 → 沙箱 iframe 渲染网页
     this.htmlHost.classList.toggle('hidden', !readingHtml);
     if (readingHtml && tab) this.htmlFrame.srcdoc = tab.content;
@@ -729,15 +741,13 @@ export class EditorView {
       case 'export': {
         const choice = await pickExportFormat();
         if (!choice) return;
-        if (choice.startsWith('typst-')) {
-          if (!tab.path) {
-            toast('使用 Typst 导出前请先保存文档', 'error');
-            return;
-          }
-          // 导出前强制全量刷新，保证内容与磁盘一致
-          if (tab.dirty && !(await this.host.saveTab(tab))) return;
-          await this.refreshPreview();
+        if (choice.startsWith('typst-') && !tab.path) {
+          toast('使用 Typst 导出前请先保存文档', 'error');
+          return;
         }
+        // 导出前强制全量刷新，避免默认停笔延迟下导出旧预览 DOM
+        if (tab.dirty && !(await this.host.saveTab(tab))) return;
+        await this.refreshPreview();
         const sep = Math.max(tab.path?.lastIndexOf('/') ?? -1, tab.path?.lastIndexOf('\\') ?? -1);
         const source: ExportSource = {
           path: tab.path ?? '',
@@ -750,10 +760,11 @@ export class EditorView {
         break;
       }
       case 'print': {
+        await this.refreshPreview();
         const doc = await api.exportPdfWebView(tab.title, this.preview.getCleanHtml());
         const iframe = document.createElement('iframe');
         iframe.style.display = 'none';
-        iframe.srcdoc = doc;
+        iframe.srcdoc = DOMPurify.sanitize(doc, { ADD_TAGS: ['style'] });
         document.body.append(iframe);
         iframe.onload = () => {
           iframe.contentWindow?.focus();

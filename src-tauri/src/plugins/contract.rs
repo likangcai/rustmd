@@ -88,7 +88,15 @@ impl ContractOutcome {
 }
 
 fn safe_entry_name(entry: &str) -> Result<&str, String> {
-    if entry.is_empty() || entry.starts_with('/') || entry.contains("..") || entry.contains('\\') {
+    // Windows 下 Path::join("C:/Windows/...") 会直接替换基目录，必须拒绝盘符与绝对路径
+    if entry.is_empty()
+        || entry.starts_with('/')
+        || entry.starts_with('\\')
+        || entry.contains("..")
+        || entry.contains('\\')
+        || entry.contains(':')
+        || Path::new(entry).is_absolute()
+    {
         return Err(format!("plugin.json 中非法的 entry: {entry}"));
     }
     // 允许子目录，但禁止绝对路径与路径穿越
@@ -171,9 +179,13 @@ fn run_json_protocol(
         ));
     }
     let exe = dir.join(safe_entry_name(&desc.entry)?);
-    if !exe.exists() {
-        return Err(format!("plugin.json 指定的入口不存在: {}", exe.display()));
+    let dir_canon = dunce::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let exe_canon = dunce::canonicalize(&exe)
+        .map_err(|_| format!("plugin.json 指定的入口不存在: {}", exe.display()))?;
+    if !exe_canon.starts_with(&dir_canon) {
+        return Err("plugin.json 指定的入口越出插件目录".into());
     }
+    let exe = exe_canon;
     let timeout = desc
         .timeout_secs
         .map(Duration::from_secs)
@@ -189,14 +201,37 @@ fn run_json_protocol(
         .map_err(|e| format!("启动插件失败: {e}"))?;
 
     // 写入单行 JSON 请求并关闭 stdin，让插件可以流式读取。
-    if let Some(mut stdin) = child.stdin.take() {
+    let write_result: Result<(), String> = child
+        .stdin
+        .take()
+        .ok_or_else(|| "无法写入插件 stdin".to_string())
+        .and_then(|mut stdin| {
         let payload = serde_json::to_string(request).map_err(|e| e.to_string())?;
         writeln!(stdin, "{payload}").map_err(|e| format!("写入插件请求失败: {e}"))?;
-        let _ = stdin.flush();
+        stdin.flush().map_err(|e| format!("刷新插件请求失败: {e}"))
+    });
+    if let Err(e) = write_result {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(e);
     }
 
-    let stdout = child.stdout.take().ok_or("无法读取插件 stdout")?;
-    let stderr = child.stderr.take().ok_or("无法读取插件 stderr")?;
+    let stdout = match child.stdout.take() {
+        Some(s) => s,
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("无法读取插件 stdout".into());
+        }
+    };
+    let stderr = match child.stderr.take() {
+        Some(s) => s,
+        None => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("无法读取插件 stderr".into());
+        }
+    };
     let state = Arc::new(Mutex::new(ContractOutcome {
         used_json_protocol: true,
         ..Default::default()
@@ -205,6 +240,8 @@ fn run_json_protocol(
     let id_out = plugin_id.to_string();
     let event_out = progress_event.to_string();
     let state_out = Arc::clone(&state);
+    let (out_tx, out_rx) = std::sync::mpsc::channel();
+    let (err_tx, err_rx) = std::sync::mpsc::channel();
     let stdout_thread = std::thread::spawn(move || -> Result<(), String> {
         let reader = BufReader::new(stdout);
         for line in reader.lines() {
@@ -254,11 +291,13 @@ fn run_json_protocol(
                 s.raw_stdout.push('\n');
             }
         }
+        let _ = out_tx.send(());
         Ok(())
     });
     let stderr_thread = std::thread::spawn(move || -> String {
         let mut s = String::new();
         let _ = BufReader::new(stderr).read_to_string(&mut s);
+        let _ = err_tx.send(());
         s
     });
 
@@ -281,6 +320,16 @@ fn run_json_protocol(
         }
     };
 
+    // 有界等待输出管道关闭：若插件派生了继承 stdout 的孙进程，避免主线程无限期挂起
+    let reader_done = |rx: std::sync::mpsc::Receiver<()>| {
+        matches!(
+            rx.recv_timeout(Duration::from_secs(5)),
+            Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        )
+    };
+    if !reader_done(out_rx) || !reader_done(err_rx) {
+        return Err(format!("插件 {plugin_id} 输出管道未及时关闭，可能派生了常驻子进程"));
+    }
     let stdout_result = stdout_thread.join().unwrap_or(Ok(()));
     let stderr_text = stderr_thread.join().unwrap_or_default();
     if !status.success() {
@@ -358,6 +407,9 @@ mod tests {
             json!({ "protocolVersion": 2, "entry": "../escape.sh" }).to_string(),
         ).unwrap();
         assert!(load_descriptor(dir.path()).is_err());
+        // Windows 盘符绝对路径会令 dir.join(entry) 替换基目录，必须拒绝
+        assert!(safe_entry_name("C:/Windows/System32/cmd.exe").is_err());
+        assert!(safe_entry_name("/usr/bin/sh").is_err());
     }
 
     #[test]

@@ -2,10 +2,11 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use once_cell::sync::Lazy;
 use regex::Regex;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
+use crate::io::path::resolve_within_base;
 use crate::md::parser::FrontmatterEntry;
 
 static BLOCK_RE: Lazy<Regex> = Lazy::new(|| {
@@ -238,10 +239,9 @@ fn img_data(
         let (_, data) = b64.split_once(',')?;
         STANDARD.decode(data).ok()?
     } else {
-        let path = match base_dir {
-            Some(b) if !Path::new(&src).is_absolute() => PathBuf::from(b).join(&src),
-            _ => PathBuf::from(&src),
-        };
+        // 只允许读取 base_dir 内的图片，防止 Markdown 借导出外带任意本地文件
+        let clean = src.split(['?', '#']).next().unwrap_or(&src);
+        let path = resolve_within_base(Path::new(base_dir?), clean)?;
         std::fs::read(path).ok()?
     };
     let ext = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {

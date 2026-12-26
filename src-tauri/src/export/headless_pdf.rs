@@ -30,9 +30,10 @@ pub fn print_to_pdf(html: &str, output_path: &str) -> Result<(), String> {
     std::fs::write(&tmp_html, html).map_err(|e| format!("写出临时 HTML 失败: {e}"))?;
     let url = format!("file:///{}", tmp_html.replace('\\', "/").trim_start_matches('/'));
 
-    // 独立 user-data-dir：避免与正在运行的 Edge/Chrome 实例交接导致不工作或挂起
-    let profile = std::env::temp_dir().join("rustmd-headless-profile");
-    let profile = profile.to_string_lossy().into_owned();
+    // 每次导出独立的 user-data-dir：避免并发导出互相抢占，也避免与正在运行的
+    // Edge/Chrome 实例交接导致不工作或挂起；函数返回时清理临时 profile
+    let profile_dir = std::env::temp_dir().join(format!("rustmd-headless-{}", uuid::Uuid::new_v4()));
+    let profile = profile_dir.to_string_lossy().into_owned();
 
     let mut last_err = String::from("未尝试任何浏览器");
     for browser in candidate_browsers() {
@@ -61,6 +62,7 @@ pub fn print_to_pdf(html: &str, output_path: &str) -> Result<(), String> {
                         Ok(None) => {
                             if Instant::now() >= deadline {
                                 let _ = child.kill();
+                                let _ = child.wait();
                                 timed_out = true;
                                 break false;
                             }
@@ -74,6 +76,7 @@ pub fn print_to_pdf(html: &str, output_path: &str) -> Result<(), String> {
                 };
                 if finished && std::path::Path::new(output_path).exists() {
                     let _ = std::fs::remove_file(&tmp_html);
+                    let _ = std::fs::remove_dir_all(&profile_dir);
                     return Ok(());
                 }
                 if timed_out {
@@ -86,5 +89,6 @@ pub fn print_to_pdf(html: &str, output_path: &str) -> Result<(), String> {
         }
     }
     let _ = std::fs::remove_file(&tmp_html);
+    let _ = std::fs::remove_dir_all(&profile_dir);
     Err(format!("未找到可用的 Edge/Chrome：{last_err}"))
 }

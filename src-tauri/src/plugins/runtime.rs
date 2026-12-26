@@ -47,25 +47,30 @@ pub fn run_sidecar(
     let mut child = Command::new(&exe)
         .args(args)
         .current_dir(dir)
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("启动插件失败: {e}"))?;
+    // 并行排空 stdout/stderr，避免 v1 插件输出超过管道缓冲区（约 64KB）时阻塞至超时
+    let out_thread = child.stdout.take().map(|mut out| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut out, &mut buf);
+            buf
+        })
+    });
+    let err_thread = child.stderr.take().map(|mut err| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut err, &mut buf);
+            buf
+        })
+    });
     let deadline = std::time::Instant::now() + timeout;
-    loop {
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                let output = child
-                    .wait_with_output()
-                    .map_err(|e| format!("读取插件输出失败: {e}"))?;
-                let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-                if status.success() {
-                    return Ok(stdout);
-                }
-                let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-                let detail = if !stderr.trim().is_empty() { stderr.trim() } else { stdout.trim() };
-                return Err(format!("插件执行失败: {detail}"));
-            }
+            Ok(Some(status)) => break status,
             Ok(None) => {
                 if std::time::Instant::now() >= deadline {
                     let _ = child.kill();
@@ -74,9 +79,22 @@ pub fn run_sidecar(
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
-            Err(e) => return Err(format!("插件状态查询失败: {e}")),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("插件状态查询失败: {e}"));
+            }
         }
+    };
+    let stdout = out_thread.and_then(|t| t.join().ok()).unwrap_or_default();
+    let stderr = err_thread.and_then(|t| t.join().ok()).unwrap_or_default();
+    let stdout = String::from_utf8_lossy(&stdout).to_string();
+    if status.success() {
+        return Ok(stdout);
     }
+    let stderr = String::from_utf8_lossy(&stderr).to_string();
+    let detail = if !stderr.trim().is_empty() { stderr.trim() } else { stdout.trim() };
+    Err(format!("插件执行失败: {detail}"))
 }
 
 pub fn installed_version(app: &AppHandle, id: &str) -> Option<String> {

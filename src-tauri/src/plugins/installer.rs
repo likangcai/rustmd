@@ -84,6 +84,14 @@ pub fn install_package_to_base(
     let manifest_str = manifest_str.ok_or_else(|| "插件包缺少 manifest.json".to_string())?;
     let manifest: PluginManifest =
         serde_json::from_str(&manifest_str).map_err(|e| format!("解析插件清单失败: {e}"))?;
+    if !crate::io::path::is_safe_plugin_id(&manifest.id) {
+        return Err(format!("插件清单中的 id 非法: {}", manifest.id));
+    }
+    if manifest.version.is_empty()
+        || !manifest.version.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    {
+        return Err(format!("插件清单中的 version 非法: {}", manifest.version));
+    }
     verify_compatibility(&manifest).map_err(|i| i.message())?;
 
     // If catalog declares a sha256, enforce it.
@@ -108,13 +116,16 @@ pub fn install_package_to_base(
     }
     let extract = (|| -> Result<(), String> {
         std::fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
+        let temp_canon = dunce::canonicalize(&temp).map_err(|e| e.to_string())?;
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
             let rel = entry.name().replace('\\', "/");
-            if rel.starts_with('/') || rel.contains("..") {
+            if rel.starts_with('/') || rel.contains("..") || rel.contains(':') {
                 return Err("插件包包含非法路径".into());
             }
-            let out = temp.join(&rel);
+            // 逐项做包含校验，杜绝 Windows 盘符绝对路径与符号链接越界（Zip Slip）
+            let out = crate::io::path::resolve_within_base(&temp_canon, &rel)
+                .ok_or_else(|| "插件包包含非法路径".to_string())?;
             if entry.is_dir() {
                 std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
             } else {
@@ -197,7 +208,18 @@ pub fn plugin_catalog_with_sources(sources: &[String]) -> (Vec<PluginManifest>, 
     (all, warnings)
 }
 
+/// 下载临时文件守卫：任何成功/失败/提前返回路径都会清理，避免磁盘泄漏。
+struct TempFileGuard(std::path::PathBuf);
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 pub fn download_and_install(app: &AppHandle, id: &str) -> Result<String, String> {
+    if !crate::io::path::is_safe_plugin_id(id) {
+        return Err(format!("插件 id 非法: {id}"));
+    }
     let state = app.state::<crate::state::AppState>();
     // 官方清单 + 社区源动态合并（社区源拉取失败时跳过，不影响官方源安装）
     let sources: Vec<String> = state.config.read().unwrap().community_sources.clone();
@@ -249,7 +271,8 @@ pub fn download_and_install(app: &AppHandle, id: &str) -> Result<String, String>
                 "全部下载源均失败（{last_err}）：请使用插件管理页「导入离线包」导入本地插件包，或检查网络后重试"
             )
         })?;
-        let tmp = std::env::temp_dir().join(format!("rustmd-plugin-{id}.tmp"));
+        let tmp = std::env::temp_dir().join(format!("rustmd-plugin-{id}-{}.tmp", uuid::Uuid::new_v4()));
+        let _guard = TempFileGuard(tmp.clone());
         let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
         let mut buf = [0u8; 32 * 1024];
         let mut downloaded = 0u64;
@@ -275,9 +298,7 @@ pub fn download_and_install(app: &AppHandle, id: &str) -> Result<String, String>
             return Err("下载包 SHA256 校验失败".into());
         }
         let tmp_str = tmp.to_string_lossy().to_string();
-        let msg = install_from_package(app, &tmp_str, None)?;
-        let _ = std::fs::remove_file(&tmp);
-        Ok(msg)
+        install_from_package(app, &tmp_str, None)
     })();
 
     if let Err(e) = &result {
@@ -294,6 +315,9 @@ pub fn download_and_install(app: &AppHandle, id: &str) -> Result<String, String>
 }
 
 pub fn uninstall(app: &AppHandle, id: &str) -> Result<String, String> {
+    if !crate::io::path::is_safe_plugin_id(id) {
+        return Err(format!("插件 id 非法: {id}"));
+    }
     let state = app.state::<crate::state::AppState>();
     let version = runtime::installed_version(app, id);
     if let Some(v) = version {
@@ -303,6 +327,7 @@ pub fn uninstall(app: &AppHandle, id: &str) -> Result<String, String> {
             }
         }
     }
+    // 仅允许删除 plugins_root 下经白名单校验的插件目录，防路径穿越
     let root = runtime::plugins_root(app)?.join(id);
     if root.exists() {
         std::fs::remove_dir_all(&root).ok();

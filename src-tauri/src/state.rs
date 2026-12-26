@@ -239,15 +239,18 @@ impl AppState {
         &self,
         sources: &[String],
     ) -> (Vec<PluginManifest>, Vec<String>) {
-        let mut cache = self.source_cache.lock().unwrap();
-        if let Some(entry) = cache.as_ref() {
-            if entry.fetched_at.elapsed() < SOURCE_CACHE_TTL && entry.sources == sources {
-                return (entry.manifests.clone(), entry.warnings.clone());
+        {
+            let cache = self.source_cache.lock().unwrap();
+            if let Some(entry) = cache.as_ref() {
+                if entry.fetched_at.elapsed() < SOURCE_CACHE_TTL && entry.sources == sources {
+                    return (entry.manifests.clone(), entry.warnings.clone());
+                }
             }
         }
+        // 网络抓取在锁外执行，避免阻塞其他等待缓存的调用方
         let (manifests, warnings) =
             crate::plugins::installer::plugin_catalog_with_sources(sources);
-        *cache = Some(SourceCache {
+        *self.source_cache.lock().unwrap() = Some(SourceCache {
             fetched_at: Instant::now(),
             sources: sources.to_vec(),
             manifests: manifests.clone(),

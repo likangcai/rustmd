@@ -122,10 +122,9 @@ fn unregister_ext(classes: &winreg::RegKey, ext: &str) {
     } else {
         return;
     }
+    // 只删除扩展名键，不删除 ProgID：.pdf 固定关联 rustmd.pdf，且其他已选扩展名
+    // 可能仍共用 rustmd.plaintext。此前无条件删除 ProgID 会破坏 PDF 与已选关联。
     let _ = classes.delete_subkey_all(ext);
-    for prog in ["rustmd.plaintext", "rustmd.pdf"] {
-        let _ = classes.delete_subkey_all(prog);
-    }
 }
 
 #[cfg(windows)]
