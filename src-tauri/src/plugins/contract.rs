@@ -327,7 +327,11 @@ fn run_json_protocol(
             Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
         )
     };
-    if !reader_done(out_rx) || !reader_done(err_rx) {
+    let out_ok = reader_done(out_rx);
+    let err_ok = reader_done(err_rx);
+    if !out_ok || !err_ok {
+        let _ = child.kill();
+        let _ = child.wait();
         return Err(format!("插件 {plugin_id} 输出管道未及时关闭，可能派生了常驻子进程"));
     }
     let stdout_result = stdout_thread.join().unwrap_or(Ok(()));

@@ -741,12 +741,15 @@ export class EditorView {
       case 'export': {
         const choice = await pickExportFormat();
         if (!choice) return;
-        if (choice.startsWith('typst-') && !tab.path) {
-          toast('使用 Typst 导出前请先保存文档', 'error');
-          return;
+        if (choice.startsWith('typst-')) {
+          if (!tab.path) {
+            toast('使用 Typst 导出前请先保存文档', 'error');
+            return;
+          }
+          // Typst 导出读取磁盘文件，需先保存；HTML/DOCX/PDF 直接用预览 DOM，无需落盘
+          if (tab.dirty && !(await this.host.saveTab(tab))) return;
         }
         // 导出前强制全量刷新，避免默认停笔延迟下导出旧预览 DOM
-        if (tab.dirty && !(await this.host.saveTab(tab))) return;
         await this.refreshPreview();
         const sep = Math.max(tab.path?.lastIndexOf('/') ?? -1, tab.path?.lastIndexOf('\\') ?? -1);
         const source: ExportSource = {
@@ -764,7 +767,7 @@ export class EditorView {
         const doc = await api.exportPdfWebView(tab.title, this.preview.getCleanHtml());
         const iframe = document.createElement('iframe');
         iframe.style.display = 'none';
-        iframe.srcdoc = DOMPurify.sanitize(doc, { ADD_TAGS: ['style'] });
+        iframe.srcdoc = DOMPurify.sanitize(doc, { WHOLE_DOCUMENT: true, ADD_TAGS: ['style'] });
         document.body.append(iframe);
         iframe.onload = () => {
           iframe.contentWindow?.focus();
