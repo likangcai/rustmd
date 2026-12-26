@@ -148,10 +148,12 @@ pub fn safe_join(base: &str, child: &str) -> Result<PathBuf, String> {
     let strip = |p: &Path| p.to_string_lossy().replace(r"\\?\", "");
     let b = strip(&base_path);
     let j = strip(&joined);
-    let within = j == b || {
-        let rest = j.strip_prefix(&b).unwrap_or("");
-        rest.starts_with('\\') || rest.starts_with('/')
-    };
+    let within = j == b
+        || ((b.ends_with('\\') || b.ends_with('/')) && j.starts_with(&b))
+        || j
+            .strip_prefix(&b)
+            .map(|rest| rest.starts_with('\\') || rest.starts_with('/'))
+            .unwrap_or(false);
     if !within {
         return Err("路径越界".into());
     }
@@ -225,6 +227,7 @@ mod tests {
     fn rejects_traversal() {
         assert!(safe_join("C:/tmp/base", "../escape.md").is_err());
         assert!(safe_join("C:/tmp/base", "base2/escape.md").is_ok());
+        assert!(safe_join("C:/", "a.md").is_ok());
         assert!(resolve_within_base(Path::new("C:/tmp/base"), "../escape.png").is_none());
         assert!(resolve_within_base(Path::new("C:/tmp/base"), "C:/Windows/win.ini").is_none());
         assert!(resolve_within_base(Path::new("C:/tmp/base"), "/etc/passwd").is_none());

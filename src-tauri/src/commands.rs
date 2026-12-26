@@ -463,9 +463,20 @@ pub async fn preview_file_with_plugin(
                     .output
                     .clone()
                     .ok_or_else(|| "插件未产出 preview.html".to_string())?;
-                // 插件返回的 output 视为不可信输入，必须限制在本次临时目录内
-                path_util::resolve_within_base(&temp, &rel)
-                    .ok_or_else(|| "插件返回的预览路径越界".to_string())?
+                // 插件返回的 output 视为不可信输入：允许相对路径或位于本次临时目录内的绝对路径
+                let p = std::path::PathBuf::from(&rel);
+                if p.is_absolute() {
+                    let temp_canon = dunce::canonicalize(&temp).unwrap_or_else(|_| temp.clone());
+                    let p_canon = dunce::canonicalize(&p)
+                        .map_err(|_| "插件返回的预览路径不存在".to_string())?;
+                    if !p_canon.starts_with(&temp_canon) {
+                        return Err("插件返回的预览路径越界".into());
+                    }
+                    p_canon
+                } else {
+                    path_util::resolve_within_base(&temp, &rel)
+                        .ok_or_else(|| "插件返回的预览路径越界".to_string())?
+                }
             };
             let meta = std::fs::metadata(&html_path).map_err(|e| format!("读取预览元信息失败: {e}"))?;
             if meta.len() > PREVIEW_HTML_MAX_BYTES {

@@ -53,10 +53,13 @@ pub fn run_sidecar(
         .spawn()
         .map_err(|e| format!("启动插件失败: {e}"))?;
     // 并行排空 stdout/stderr，避免 v1 插件输出超过管道缓冲区（约 64KB）时阻塞至超时
+    let (out_tx, out_rx) = std::sync::mpsc::channel();
+    let (err_tx, err_rx) = std::sync::mpsc::channel();
     let out_thread = child.stdout.take().map(|mut out| {
         std::thread::spawn(move || {
             let mut buf = Vec::new();
             let _ = std::io::Read::read_to_end(&mut out, &mut buf);
+            let _ = out_tx.send(());
             buf
         })
     });
@@ -64,6 +67,7 @@ pub fn run_sidecar(
         std::thread::spawn(move || {
             let mut buf = Vec::new();
             let _ = std::io::Read::read_to_end(&mut err, &mut buf);
+            let _ = err_tx.send(());
             buf
         })
     });
@@ -86,6 +90,18 @@ pub fn run_sidecar(
             }
         }
     };
+    // 有界等待读取线程：若插件派生常驻孙进程持有管道，避免主线程无限期 join
+    let wait_reader = |tx: std::sync::mpsc::Receiver<()>| {
+        matches!(
+            tx.recv_timeout(Duration::from_secs(5)),
+            Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        )
+    };
+    let out_done = wait_reader(out_rx);
+    let err_done = wait_reader(err_rx);
+    if !out_done || !err_done {
+        return Err("插件输出管道未及时关闭，可能派生了常驻子进程".into());
+    }
     let stdout = out_thread.and_then(|t| t.join().ok()).unwrap_or_default();
     let stderr = err_thread.and_then(|t| t.join().ok()).unwrap_or_default();
     let stdout = String::from_utf8_lossy(&stdout).to_string();

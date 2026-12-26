@@ -228,6 +228,17 @@ class App implements AppHost {
         window.dispatchEvent(new CustomEvent('rustmd:config-changed'));
       }
     } catch (e) {
+      // 最新写入失败时拉取持久化配置纠偏，避免乐观 patch 永久残留在内存中
+      if (seq === this.configSeq) {
+        try {
+          this.config = await api.getConfig();
+          this.appliedConfigSeq = seq;
+          this.applyConfig();
+          window.dispatchEvent(new CustomEvent('rustmd:config-changed'));
+        } catch {
+          // 连读取也失败时保留当前内存配置
+        }
+      }
       toast(`保存设置失败：${String(e)}`, 'error');
     } finally {
       this.pendingConfigWrites--;
@@ -343,7 +354,7 @@ class App implements AppHost {
           if (route?.installed) {
             const res = await api.previewFileWithPlugin(path);
             const dup = this.tabs.find((t) => t.path === path);
-            if (dup) { this.activeTabId = dup.id; this.onTabChanged(); return; }
+            if (dup) { this.activeTabId = dup.id; this.navigate('editor'); this.onTabChanged(); return; }
             const tab = this.createTab({
               path, title: name, content: res.html, encoding: 'UTF-8', eol: 'LF', hasBom: false,
               readOnly: true, fileType: 'text', previewHtml: true, mode: 'reading',
@@ -371,7 +382,7 @@ class App implements AppHost {
         size = new TextEncoder().encode(content).length;
       }
       const dup = this.tabs.find((t) => t.path === path);
-      if (dup) { this.activeTabId = dup.id; this.onTabChanged(); return; }
+      if (dup) { this.activeTabId = dup.id; this.navigate('editor'); this.onTabChanged(); return; }
       const tab = this.createTab({
         path, title: name, content, encoding, eol, hasBom,
         readOnly: isPdf || info.isDir || isImage,
