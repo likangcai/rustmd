@@ -1,3 +1,4 @@
+import DOMPurify from 'dompurify';
 import { api } from './api';
 import type { AppHost } from './host';
 import { t } from './i18n';
@@ -89,7 +90,8 @@ function sourceDir(source: ExportSource, host: AppHost): string {
 function printHtml(title: string, html: string) {
   const iframe = document.createElement('iframe');
   iframe.style.display = 'none';
-  iframe.srcdoc = html;
+  // 打印 iframe 与主窗口同源，srcdoc 必须二次清洗（防 Sankey 标签回写等绕过路径）
+  iframe.srcdoc = DOMPurify.sanitize(html, { ADD_TAGS: ['style'] });
   document.body.append(iframe);
   iframe.onload = () => {
     iframe.contentWindow?.focus();

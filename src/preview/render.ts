@@ -34,7 +34,7 @@ export class PreviewRenderer {
     frag.append(wrapper);
 
     if (options.toc?.length) {
-      this.replaceTocPlaceholder(options.toc);
+      this.replaceTocPlaceholder(wrapper, options.toc);
     }
 
     if (frontmatter.length > 0) {
@@ -64,8 +64,8 @@ export class PreviewRenderer {
   }
 
   /** 将 [TOC] 占位块替换为静态目录列表（含锚点跳转）。 */
-  private replaceTocPlaceholder(toc: import('../types').TocItem[]) {
-    for (const block of Array.from(this.host.querySelectorAll<HTMLElement>('.md-block'))) {
+  private replaceTocPlaceholder(root: HTMLElement, toc: import('../types').TocItem[]) {
+    for (const block of Array.from(root.querySelectorAll<HTMLElement>('.md-block'))) {
       if (block.textContent?.trim() !== '[TOC]') continue;
       const nav = h('div', { class: 'md-toc-block' });
       nav.append(this.buildTocList(toc));
@@ -138,8 +138,14 @@ export class PreviewRenderer {
       if (src.startsWith('data:') || src.startsWith('http://') || src.startsWith('https://')) continue;
       if (!baseDir) continue;
       try {
-        const clean = decodeURIComponent(src.split('?')[0].split('#')[0]).replace(/^(\.\/|\.\.\/)+/, '');
-        const full = baseDir.replace(/[\\/]+$/, '') + (baseDir.includes('\\') ? '\\' : '/') + clean.replace(/\//g, baseDir.includes('\\') ? '\\' : '/');
+        const decoded = decodeURIComponent(src.split(/[?#]/)[0]);
+        // 禁止绝对路径、盘符与 .. 穿越；只允许读取 baseDir 内的图片资源
+        if (!decoded || /^[\\/]/.test(decoded) || decoded.includes(':') || decoded.split(/[\\/]/).includes('..')) {
+          throw new Error('非法图片路径');
+        }
+        const sep = baseDir.includes('\\') ? '\\' : '/';
+        const full =
+          baseDir.replace(/[\\/]+$/, '') + sep + decoded.replace(/\//g, sep);
         const uri = await api.readFileBase64(full);
         img.src = uri;
       } catch {

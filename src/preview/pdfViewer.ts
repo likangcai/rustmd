@@ -17,6 +17,7 @@ export class PdfViewer {
   private page = 1;
   private scale = 1;
   private renderGen = 0;
+  private loadGen = 0;
   private resizeTimer = 0;
   private pageInfo: HTMLElement;
   private canvasHost: HTMLElement;
@@ -41,8 +42,10 @@ export class PdfViewer {
   };
 
   async load(path: string) {
+    const gen = ++this.loadGen;
     try {
       const dataUri = await api.readFileBase64(path, 'application/pdf');
+      if (gen !== this.loadGen) return;
       const base64 = dataUri.split(',')[1];
       const binary = atob(base64);
       const bytes = new Uint8Array(binary.length);
@@ -51,10 +54,13 @@ export class PdfViewer {
       // （新式构建依赖 Map.prototype.getOrInsertComputed，旧内核会报 not a function）
       const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
       pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-      this.doc = (await pdfjs.getDocument({ data: bytes }).promise) as unknown as PdfDocumentProxy;
+      const doc = (await pdfjs.getDocument({ data: bytes }).promise) as unknown as PdfDocumentProxy;
+      if (gen !== this.loadGen) return;
+      this.doc = doc;
       this.page = 1;
       await this.render();
     } catch (e) {
+      if (gen !== this.loadGen) return;
       this.canvasHost.replaceChildren(
         h('div', { class: 'empty-state', text: `PDF 加载失败: ${e instanceof Error ? e.message : String(e)}` }),
       );

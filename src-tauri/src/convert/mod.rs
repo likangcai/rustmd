@@ -58,12 +58,13 @@ fn process_queue(app: AppHandle, jobs: Vec<ConvertJob>, output_dir: String) {
     for mut job in jobs {
         {
             let mut map = state.convert_jobs.lock().unwrap();
-            if let Some(j) = map.get_mut(&job.id) {
-                if j.status == ConvertStatus::Cancelled {
-                    continue;
+            match map.get_mut(&job.id) {
+                Some(j) if j.status == ConvertStatus::Pending => {
+                    j.status = ConvertStatus::Running;
+                    job.status = ConvertStatus::Running;
                 }
-                j.status = ConvertStatus::Running;
-                job.status = ConvertStatus::Running;
+                // 已被取消或由另一个队列线程接管，跳过
+                _ => continue,
             }
         }
         emit_one(&app, &state, &job);
@@ -120,10 +121,14 @@ pub fn cancel(app: &AppHandle, state: &AppState, id: &str) -> bool {
 pub fn retry(app: &AppHandle, state: &AppState, id: &str) -> Option<ConvertJob> {
     let target = {
         let mut map = state.convert_jobs.lock().unwrap();
-        map.get_mut(id).map(|job| {
+        map.get_mut(id).and_then(|job| {
+            // Running 时重试会与已在执行的 process_queue 并发写同一输出文件
+            if job.status == ConvertStatus::Running {
+                return None;
+            }
             job.status = ConvertStatus::Pending;
             job.error = None;
-            job.clone()
+            Some(job.clone())
         })
     };
     if let Some(job) = target {

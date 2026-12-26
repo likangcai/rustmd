@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enhanceMath, quoteCjkInXychart } from './plugins';
+import { enhanceMath, escapeXml, quoteCjkInXychart } from './plugins';
 import { h } from '../ui';
 
 describe('enhanceMath', () => {
@@ -22,6 +22,14 @@ describe('enhanceMath', () => {
     root.append(span);
     await enhanceMath(root);
     expect(root.querySelector('.math-rendered')).toBeTruthy();
+  });
+});
+
+describe('escapeXml', () => {
+  it('escapes html in sankey labels to prevent SVG XSS', () => {
+    expect(escapeXml('中<img src=x onerror="alert(1)">')).toBe(
+      '中&lt;img src=x onerror=&quot;alert(1)&quot;&gt;',
+    );
   });
 });
 

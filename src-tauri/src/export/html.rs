@@ -3,6 +3,8 @@ use once_cell::sync::Lazy;
 use regex::Regex;
 use std::path::Path;
 
+use crate::io::path::resolve_within_base;
+
 static BLOCK_ID_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r#"\s*id="blk-\d+""#).unwrap());
 static DATA_ATTR_RE: Lazy<Regex> =
     Lazy::new(|| Regex::new(r#"\s*data-(?:source-line|end-line|source-block)="[^"]*""#).unwrap());
@@ -47,6 +49,30 @@ fn mime_for_ext(ext: &str) -> &'static str {
     }
 }
 
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let hex = |b: u8| match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    };
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push(h * 16 + l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 pub fn resolve_images_to_data_uri(html: &str, base_dir: Option<&str>) -> String {
     let base = base_dir.map(Path::new);
     IMG_SRC_RE
@@ -57,22 +83,21 @@ pub fn resolve_images_to_data_uri(html: &str, base_dir: Option<&str>) -> String 
             if src.starts_with("data:") || src.starts_with("http://") || src.starts_with("https://") {
                 return format!("{prefix}{src}{suffix}");
             }
-            let candidate = if let Some(b) = base {
-                let p = Path::new(src);
-                if p.is_absolute() {
-                    p.to_path_buf()
-                } else {
-                    b.join(p)
-                }
-            } else {
-                Path::new(src).to_path_buf()
+            let clean = src.split(['?', '#']).next().unwrap_or(src);
+            let clean = percent_decode(clean);
+            let candidate = match base.and_then(|b| resolve_within_base(Path::new(b), &clean)) {
+                Some(p) => p,
+                None => return format!("{prefix}{src}{suffix}"),
             };
+            let ext = candidate
+                .extension()
+                .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                .unwrap_or_default();
+            if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "ico" | "avif") {
+                return format!("{prefix}{src}{suffix}");
+            }
             match std::fs::read(&candidate) {
                 Ok(bytes) => {
-                    let ext = candidate
-                        .extension()
-                        .map(|e| e.to_string_lossy().to_string())
-                        .unwrap_or_default();
                     let b64 = STANDARD.encode(&bytes);
                     format!("{prefix}data:{};base64,{}{}", mime_for_ext(&ext), b64, suffix)
                 }
@@ -133,5 +158,20 @@ mod tests {
         assert!(!out.contains("data-source-line"));
         assert!(!out.contains("id=\"blk-0\""));
         assert!(out.contains("data:image/png;base64,"));
+    }
+
+    #[test]
+    fn rejects_image_path_traversal_and_non_image_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = format!("rustmd-export-secret-{}.txt", std::process::id());
+        let secret = dir.path().parent().unwrap().join(&name);
+        std::fs::write(&secret, b"TOP-SECRET").unwrap();
+        let html = format!(
+            r#"<img src="../{name}"><img src="C:/Windows/win.ini"><img src="a.png">"#
+        );
+        let out = resolve_images_to_data_uri(&html, Some(dir.path().to_str().unwrap()));
+        assert!(!out.contains("data:application/octet-stream"), "越界文件不得内联: {out}");
+        assert!(out.contains(&format!("src=\"../{name}\"")));
+        let _ = std::fs::remove_file(&secret);
     }
 }

@@ -146,10 +146,64 @@ pub fn safe_join(base: &str, child: &str) -> Result<PathBuf, String> {
     let joined_raw = base_path.join(child_path);
     let joined = normalize_path(&joined_raw.to_string_lossy())?;
     let strip = |p: &Path| p.to_string_lossy().replace(r"\\?\", "");
-    if !strip(&joined).starts_with(&strip(&base_path)) {
+    let b = strip(&base_path);
+    let j = strip(&joined);
+    let within = j == b || {
+        let rest = j.strip_prefix(&b).unwrap_or("");
+        rest.starts_with('\\') || rest.starts_with('/')
+    };
+    if !within {
         return Err("路径越界".into());
     }
     Ok(joined)
+}
+
+/// 将相对资源路径解析到 base 目录内，用于导出 HTML/DOCX 时内联本地图片。
+/// 拒绝绝对路径、盘符（Windows `C:/...`）、URL 协议、`..` 穿越与符号链接越界。
+pub fn resolve_within_base(base: &Path, child: &str) -> Option<PathBuf> {
+    if child.is_empty()
+        || child.contains(':')
+        || child.starts_with('/')
+        || child.starts_with('\\')
+    {
+        return None;
+    }
+    let rel = Path::new(child);
+    if rel.components().any(|c| {
+        matches!(
+            c,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        )
+    }) {
+        return None;
+    }
+    let base_canon = dunce::canonicalize(base).ok()?;
+    let candidate = base_canon.join(rel);
+    let resolved = match dunce::canonicalize(&candidate) {
+        Ok(p) => p,
+        Err(_) => {
+            let mut cur = candidate.as_path();
+            while !cur.exists() {
+                cur = cur.parent()?;
+            }
+            let existing = dunce::canonicalize(cur).ok()?;
+            existing.join(candidate.strip_prefix(cur).ok()?)
+        }
+    };
+    if resolved.starts_with(&base_canon) {
+        Some(resolved)
+    } else {
+        None
+    }
+}
+
+/// 插件 ID / 版本号的统一安全校验（只允许 ASCII 字母、数字与下划线，且非空）。
+pub fn is_safe_plugin_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 #[cfg(test)]
@@ -170,6 +224,12 @@ mod tests {
     #[test]
     fn rejects_traversal() {
         assert!(safe_join("C:/tmp/base", "../escape.md").is_err());
+        assert!(safe_join("C:/tmp/base", "base2/escape.md").is_ok());
+        assert!(resolve_within_base(Path::new("C:/tmp/base"), "../escape.png").is_none());
+        assert!(resolve_within_base(Path::new("C:/tmp/base"), "C:/Windows/win.ini").is_none());
+        assert!(resolve_within_base(Path::new("C:/tmp/base"), "/etc/passwd").is_none());
+        assert!(!is_safe_plugin_id("../../.."));
+        assert!(is_safe_plugin_id("typst_export"));
     }
 
     #[test]

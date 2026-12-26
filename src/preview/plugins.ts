@@ -96,11 +96,20 @@ function extractSankeyAliases(code: string): SankeyAliases | null {
   return { source, mapping };
 }
 
-/** 把渲染出的 SVG 中的 ASCII 别名替换回原始中文标签。 */
+/** 把渲染出的 SVG 中的 ASCII 别名替换回原始中文标签（实体转义防 XSS）。 */
+export function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function restoreSankeyLabels(svg: string, mapping: Map<string, string>): string {
   let out = svg;
   for (const [alias, original] of mapping) {
-    out = out.split(`>${alias}<`).join(`>${original}<`);
+    out = out.split(`>${alias}<`).join(`>${escapeXml(original)}<`);
   }
   return out;
 }
