@@ -276,9 +276,13 @@ class App implements AppHost {
 
   async openPath(path: string) {
     if (!path) return;
-    // 统一路径分隔符：对话框返回反斜杠、系统事件可能是正斜杠，
-    // 不归一化会导致最近列表/标签去重/展示出现两种混合格式
-    path = path.replace(/\\/g, '/');
+    // 归一化：剥离 file:// URI 与 Windows 长路径前缀（\\?\ 及其归一化形态 //?/），
+    // 统一分隔符——否则最近列表/标签去重/提示展示出现多种混合格式
+    path = path
+      .replace(/^file:\/\/\//, '')
+      .replace(/^\\\\\?\\/, '')
+      .replace(/^\/\/\?\//, '')
+      .replace(/\\/g, '/');
     const existing = this.tabs.find((t) => t.path === path);
     if (existing) {
       this.activeTabId = existing.id;
@@ -487,14 +491,22 @@ class App implements AppHost {
     //  2) 布局容器（本不应横向滚动）被 scrollIntoView/focus 程序化滚动时归零，
     //     并在控制台报告来源，便于 DevTools 定位（编辑器/预览/标签栏等合法滚动容器不受影响）。
     const layoutSelectors = ['#app', '.editor-shell', '.editor-body', '.editor-main', '.editor-host', '.preview-pane'];
+    let lastDiagToast = 0;
     window.addEventListener('scroll', (ev) => {
       const target = ev.target;
       if (!(target instanceof HTMLElement) || target.scrollLeft === 0) return;
       const isRoot = target === document.documentElement || target === document.body;
       const isLayout = layoutSelectors.some((sel) => target.matches(sel));
       if (isRoot || isLayout) {
-        console.warn(`[rustmd] 已拦截横向滚动: ${target.id || target.className} (scrollLeft=${target.scrollLeft})`);
+        const culprit = `${target.id || target.className} (scrollLeft=${target.scrollLeft})`;
+        console.warn(`[rustmd] 已拦截横向滚动: ${culprit}`);
         target.scrollLeft = 0;
+        // 临时诊断：拦截到布局偏移时弹提示，帮助定位残余的右移来源（节流 2s）
+        const now = Date.now();
+        if (now - lastDiagToast > 2000) {
+          lastDiagToast = now;
+          toast(`已拦截布局偏移: ${culprit}`, 'info', 5000);
+        }
       }
     }, true);
   }
