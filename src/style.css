@@ -186,41 +186,47 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .empty-state { padding: 34px; text-align: center; color: var(--text-faint); font-size: .9em; }
 
 /* Editor view */
-.editor-shell { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow-x: clip; }
+/* min-width:0 不可省：否则 flex 子项 min-width:auto 会被标签/工具栏的 min-content 撑宽，
+   导致 .editor-shell 超出视口，标签栏右侧的激活标签与「+」按钮被裁出窗口 */
+.editor-shell { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-x: clip; }
 .tabs-wrap {
   position: relative; flex: none; display: flex; align-items: stretch; min-width: 0;
   background: var(--surface-2); border-bottom: 1px solid var(--border); user-select: none;
 }
 .editor-tabs {
-  height: 38px; flex: 1; min-width: 0; display: flex; align-items: stretch; overflow-x: auto;
+  height: 38px; flex: 1 1 auto; min-width: 0; display: flex; align-items: stretch; overflow-x: auto;
   scrollbar-width: none;
 }
 .editor-tabs::-webkit-scrollbar { display: none; height: 0; }
+/* 滚动箭头为绝对定位浮层：显隐不改变标签条宽度，避免 ResizeObserver 来回抖动 */
 .tabs-scroll-btn {
-  display: none; align-items: center; justify-content: center;
-  width: 26px; flex: none; font-size: 15px; color: var(--text-muted);
+  position: absolute; top: 0; bottom: 0; display: none; align-items: center; justify-content: center;
+  width: 26px; font-size: 15px; color: var(--text-muted);
   background: var(--surface-2); z-index: 2; cursor: pointer;
 }
 .tabs-scroll-btn.visible { display: flex; }
 .tabs-scroll-btn:hover { color: var(--text); background: var(--surface-hover); }
-.tabs-scroll-btn.left { box-shadow: 2px 0 6px rgba(0, 0, 0, .12); }
-.tabs-scroll-btn.right { box-shadow: -2px 0 6px rgba(0, 0, 0, .12); }
+.tabs-scroll-btn.left { left: 0; box-shadow: 2px 0 6px rgba(0, 0, 0, .12); }
+.tabs-scroll-btn.right { right: 36px; box-shadow: -2px 0 6px rgba(0, 0, 0, .12); }
 .doc-tab {
   display: flex; align-items: center; gap: 7px; padding: 0 12px;
-  flex: 1 1 auto; min-width: 0; max-width: 240px;
+  /* mdput/浏览器式弹性均分：标签等宽收缩至 108px 下限，再多则横向滚动；文字省略，图标/关闭钮不缩 */
+  flex: 1 1 0; min-width: 108px; max-width: 240px;
   border-right: 1px solid var(--border); color: var(--text-muted); font-size: .88em;
   background: var(--surface-2);
 }
-/* 标签多时等比收缩（mdput 式），文字省略，图标/关闭钮不缩 */
 .doc-tab > span:first-child, .doc-tab .tab-close, .doc-tab .dirty-dot { flex: none; }
 .doc-tab .tab-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-tab:hover { background: var(--surface-hover); }
 .doc-tab.active { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: inset 0 2px 0 var(--accent); }
-.doc-tab .tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .doc-tab .dirty-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
 .doc-tab .tab-close { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; opacity: .6; flex: none; }
 .doc-tab .tab-close:hover { background: var(--surface-hover); opacity: 1; }
-.tabs-add { width: 36px; display: grid; place-items: center; color: var(--text-muted); flex: none; }
+/* 新建按钮固定在滚动条之外，标签再多也始终可见可点 */
+.tabs-add {
+  width: 36px; height: 38px; display: grid; place-items: center; color: var(--text-muted); flex: none;
+  background: var(--surface-2); border-left: 1px solid var(--border);
+}
 .tabs-add:hover { background: var(--surface-hover); color: var(--text); }
 
 .toolbar {
