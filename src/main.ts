@@ -501,11 +501,12 @@ class App implements AppHost {
         const culprit = `${target.id || target.className} (scrollLeft=${target.scrollLeft})`;
         console.warn(`[rustmd] 已拦截横向滚动: ${culprit}`);
         target.scrollLeft = 0;
-        // 临时诊断：拦截到布局偏移时弹提示，帮助定位残余的右移来源（节流 2s）
+        // 临时诊断：拦截到布局偏移时弹提示 + 写入 diag.log，帮助定位残余的右移来源（节流 2s）
         const now = Date.now();
         if (now - lastDiagToast > 2000) {
           lastDiagToast = now;
           toast(`已拦截布局偏移: ${culprit}`, 'info', 5000);
+          api.appendDiagLog(`v${__APP_VERSION__} ${culprit}`).catch(() => {});
         }
       }
     }, true);
