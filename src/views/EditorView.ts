@@ -6,6 +6,7 @@ import { t } from '../i18n';
 import { PdfViewer } from '../preview/pdfViewer';
 import { PreviewRenderer } from '../preview/render';
 import { ScrollSync } from '../sync/scroll';
+import { computeTabScrollLeft } from '../sync/tabScroll';
 import { applyTheme, isEffectiveDark } from '../theme/theme';
 import { FileTree } from '../tree/FileTree';
 import { TocPanel } from '../toc/TocPanel';
@@ -38,6 +39,7 @@ export class EditorView {
   private tabsWrap: HTMLElement;
   private tabScrollLeft: HTMLButtonElement;
   private tabScrollRight: HTMLButtonElement;
+  private tabsAdd: HTMLButtonElement;
   private tabResizeObserver: ResizeObserver | null = null;
 
   private editor: CodeEditor | null = null;
@@ -68,7 +70,15 @@ export class EditorView {
       title: '向右滚动标签',
       onclick: () => this.scrollTabsBy(280),
     });
-    this.tabsWrap = h('div', { class: 'tabs-wrap' }, this.tabScrollLeft, this.tabsBar, this.tabScrollRight);
+    this.tabsAdd = h('button', {
+      class: 'tabs-add',
+      text: '+',
+      title: t('newDoc'),
+      onclick: () => this.host.newTab(),
+    });
+    // 新建按钮固定在滚动条之外，确保标签过多时依然常驻可见
+    this.tabsWrap = h('div', { class: 'tabs-wrap' },
+      this.tabScrollLeft, this.tabsBar, this.tabScrollRight, this.tabsAdd);
     this.installTabScrollInteraction();
     this.toolbar = h('div', { class: 'toolbar' });
     this.editorHost = h('div', { class: 'editor-host' });
@@ -358,10 +368,16 @@ export class EditorView {
     }, { passive: false });
     this.tabsBar.addEventListener('scroll', () => this.updateTabScrollButtons(), { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
-      this.tabResizeObserver = new ResizeObserver(() => this.updateTabScrollButtons());
+      this.tabResizeObserver = new ResizeObserver(() => {
+        this.updateTabScrollButtons();
+        this.scrollActiveTabIntoView();
+      });
       this.tabResizeObserver.observe(this.tabsBar);
     }
-    window.addEventListener('resize', () => this.updateTabScrollButtons());
+    window.addEventListener('resize', () => {
+      this.updateTabScrollButtons();
+      this.scrollActiveTabIntoView();
+    });
   }
 
   private scrollTabsBy(dx: number) {
@@ -380,12 +396,17 @@ export class EditorView {
     const active = this.tabsBar.querySelector<HTMLElement>('.doc-tab.active');
     if (!active) return;
     const el = this.tabsBar;
-    const left = active.offsetLeft;
-    const right = left + active.offsetWidth;
-    if (left < el.scrollLeft + 8) {
-      el.scrollTo({ left: Math.max(0, left - 8), behavior: 'smooth' });
-    } else if (right > el.scrollLeft + el.clientWidth - 8) {
-      el.scrollTo({ left: right - el.clientWidth + 8, behavior: 'smooth' });
+    // 用 getBoundingClientRect 计算相对滚动容器的位置，不依赖 offsetParent
+    const barRect = el.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    const left = activeRect.left - barRect.left + el.scrollLeft;
+    const right = left + activeRect.width;
+    // 同步定位：平滑滚动会被 onEditorChange 的高频 renderTabsBar 打断，
+    // 导致激活标签长时间停在视口外（此前"致命 bug"的根因之一）
+    const next = computeTabScrollLeft(el.scrollLeft, left, right, el.clientWidth);
+    if (next !== el.scrollLeft) {
+      el.scrollLeft = next;
+      this.updateTabScrollButtons();
     }
   }
 
@@ -417,13 +438,9 @@ export class EditorView {
       }));
       this.tabsBar.append(node);
     }
-    this.tabsBar.append(h('button', {
-      class: 'tabs-add',
-      text: '+',
-      title: t('newDoc'),
-      onclick: () => this.host.newTab(),
-    }));
     // 渲染后保证激活标签可见，并刷新溢出箭头状态
+    this.updateTabScrollButtons();
+    this.scrollActiveTabIntoView();
     requestAnimationFrame(() => {
       this.updateTabScrollButtons();
       this.scrollActiveTabIntoView();
