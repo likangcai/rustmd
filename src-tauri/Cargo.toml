@@ -1,6 +1,6 @@
 [package]
 name = "rustmd"
-version = "0.13.2"
+version = "0.13.3"
 description = "Local-first lightweight Markdown editor and conversion workbench"
 authors = ["影子（Yingzi）"]
 edition = "2021"
