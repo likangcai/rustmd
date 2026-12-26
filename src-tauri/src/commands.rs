@@ -216,6 +216,29 @@ pub fn export_pdf_webview(
     ))
 }
 
+/// 追加诊断日志（布局偏移取证等），写入应用配置目录 diag.log。
+#[tauri::command]
+pub fn append_diag_log(app: AppHandle, line: String) -> Result<(), String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("config dir: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create config dir: {e}"))?;
+    let path = dir.join("diag.log");
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    use std::io::Write as _;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| format!("打开 diag.log 失败: {e}"))?;
+    writeln!(f, "{ts} {line}").map_err(|e| format!("写入 diag.log 失败: {e}"))?;
+    Ok(())
+}
+
 /// 无头 Edge/Chrome 直接产出 PDF 文件，不经打印对话框。
 /// 异步 + spawn_blocking：阻塞等待浏览器在后台线程执行，不冻结 UI 主线程。
 #[tauri::command]

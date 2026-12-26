@@ -40,6 +40,7 @@ export const api = {
   ) => invoke<string>('export_html', { title, html, extraCss, outputPath, baseDir }),
   exportPdfWebView: (title: string, html: string, extraCss?: string) =>
     invoke<string>('export_pdf_webview', { title, html, extraCss }),
+  appendDiagLog: (line: string) => invoke<void>('append_diag_log', { line }),
   exportPdfHeadless: (title: string, html: string, extraCss: string | undefined, outputPath: string) =>
     invoke<string>('export_pdf_headless', { title, html, extraCss, outputPath }),
   exportDocxLight: (
