@@ -133,24 +133,25 @@ jobs:
 
       # 平台前缀重命名：rustmd_0.13.4_amd64.deb → rustmd_linux_0.13.4_x64.deb，
       # 用户一眼可辨平台；同时剔除 linuxdeploy 打包工具自身的 AppImage
+      # 产物可能位于 bundle/ 子目录，必须用 find 递归处理（根目录通配符扫不到）
       - name: Rename assets with platform tags
         env:
           VERSION: ${{ github.ref_name }}
         run: |
-          cd dist-artifacts
-          rm -f linuxdeploy*.AppImage
-          for f in *.exe *.msi *.dmg *.AppImage *.deb; do
-            [ -e "$f" ] || continue
-            case "$f" in
+          find dist-artifacts -name 'linuxdeploy*.AppImage' -delete
+          find dist-artifacts -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \) | while read -r f; do
+            dir=$(dirname "$f")
+            base=$(basename "$f")
+            case "$base" in
               *.dmg) plat="mac";;
               *.AppImage|*.deb) plat="linux";;
               *) plat="win";;
             esac
-            case "$f" in
+            case "$base" in
               *aarch64*) arch="arm64";;
               *) arch="x64";;
             esac
-            case "$f" in
+            case "$base" in
               rustmd.exe) new="rustmd_${plat}_portable.exe";;
               *.exe) new="rustmd_${plat}_${VERSION#v}_${arch}-setup.exe";;
               *.msi) new="rustmd_${plat}_${VERSION#v}_${arch}_en-US.msi";;
@@ -158,9 +159,9 @@ jobs:
               *.AppImage) new="rustmd_${plat}_${VERSION#v}_${arch}.AppImage";;
               *.deb) new="rustmd_${plat}_${VERSION#v}_${arch}.deb";;
             esac
-            mv "$f" "$new"
+            mv "$f" "$dir/$new"
           done
-          ls -la
+          find dist-artifacts -type f
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
