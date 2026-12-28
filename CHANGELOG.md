@@ -1,6 +1,13 @@
 # 更新日志
 
-本项目采用 [语义化版本](https://semver.org/lang/zh-CN/)。主版本号与上游技术迭代保持一致，当前为 `0.13.4`。
+本项目采用 [语义化版本](https://semver.org/lang/zh-CN/)。主版本号与上游技术迭代保持一致，当前为 `0.13.5`。
+
+## [0.13.5] - 2026-12-28
+
+### 优化
+- **macOS 双架构安装包**：release.yml 的 macOS 矩阵拆分为显式 target（aarch64 + x86_64），修复此前仅有 Apple Silicon dmg、Intel 芯片缺失安装包的问题
+- **社区插件资产命名统一**：与主程序规则一致，`rustmd_<win|mac|linux>_<版本>_<x64|arm64>_<id>.zip`，用户一眼可辨平台；剔除 linuxdeploy 打包工具自身的误发布文件
+- **离线包目录规范**：offline_package 按平台子目录（win/mac/linux）存放，仅保留最新版本
 
 ## [0.13.4] - 2026-12-26
 

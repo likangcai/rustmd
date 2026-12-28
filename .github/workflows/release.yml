@@ -55,12 +55,19 @@ jobs:
           - platform: windows
             os: windows-latest
             bundles: nsis,msi
+            args: ''
           - platform: macos
             os: macos-latest
             bundles: dmg,app
+            args: '--target aarch64-apple-darwin'
+          - platform: macos
+            os: macos-latest
+            bundles: dmg,app
+            args: '--target x86_64-apple-darwin'
           - platform: linux
             os: ubuntu-22.04
             bundles: deb,appimage
+            args: ''
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
