@@ -123,6 +123,38 @@ jobs:
         with:
           path: dist-artifacts
           merge-multiple: true
+
+      # 平台前缀重命名：rustmd_0.13.4_amd64.deb → rustmd_linux_0.13.4_x64.deb，
+      # 用户一眼可辨平台；同时剔除 linuxdeploy 打包工具自身的 AppImage
+      - name: Rename assets with platform tags
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          cd dist-artifacts
+          rm -f linuxdeploy*.AppImage
+          for f in *.exe *.msi *.dmg *.AppImage *.deb; do
+            [ -e "$f" ] || continue
+            case "$f" in
+              *.dmg) plat="mac";;
+              *.AppImage|*.deb) plat="linux";;
+              *) plat="win";;
+            esac
+            case "$f" in
+              *aarch64*) arch="arm64";;
+              *) arch="x64";;
+            esac
+            case "$f" in
+              rustmd.exe) new="rustmd_${plat}_portable.exe";;
+              *.exe) new="rustmd_${plat}_${VERSION#v}_${arch}-setup.exe";;
+              *.msi) new="rustmd_${plat}_${VERSION#v}_${arch}_en-US.msi";;
+              *.dmg) new="rustmd_${plat}_${VERSION#v}_${arch}.dmg";;
+              *.AppImage) new="rustmd_${plat}_${VERSION#v}_${arch}.AppImage";;
+              *.deb) new="rustmd_${plat}_${VERSION#v}_${arch}.deb";;
+            esac
+            mv "$f" "$new"
+          done
+          ls -la
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
